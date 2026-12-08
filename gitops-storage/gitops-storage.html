@@ -1,0 +1,1747 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GitOps Storage: Problems We Solved</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:'Inter',-apple-system,BlinkMacSystemFont,sans-serif; background:#0f172a; color:#e2e8f0; overflow:hidden; height:100vh; }
+
+  .slide { display:none; width:100vw; height:100vh; padding:50px 70px; position:relative; animation:fadeIn .4s ease; }
+  .slide.active { display:flex; flex-direction:column; }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
+
+  .nav { position:fixed; bottom:24px; right:36px; z-index:9999; display:flex; gap:8px; align-items:center; }
+  .nav button { background:rgba(99,102,241,.3); border:1px solid rgba(99,102,241,.5); color:#c7d2fe; padding:8px 18px; border-radius:8px; cursor:pointer; font-size:13px; font-family:inherit; transition:all .2s; }
+  .nav button:hover { background:rgba(99,102,241,.6); }
+  .nav .counter { color:#94a3b8; font-size:12px; margin:0 6px; }
+  .progress-bar { position:fixed; top:0; left:0; height:3px; background:linear-gradient(90deg,#6366f1,#8b5cf6,#a78bfa); transition:width .4s ease; z-index:9999; }
+
+  .slide-num { font-size:11px; font-weight:600; letter-spacing:2px; text-transform:uppercase; color:#818cf8; margin-bottom:8px; }
+  .slide-page { position:absolute; top:20px; right:30px; font-size:12px; color:#64748b; font-weight:500; }
+  h1 { font-size:44px; font-weight:800; line-height:1.15; margin-bottom:14px; }
+  h2 { font-size:32px; font-weight:700; line-height:1.2; margin-bottom:16px; }
+  h3 { font-size:20px; font-weight:600; margin-bottom:10px; color:#c7d2fe; }
+  .sub { font-size:18px; color:#94a3b8; font-weight:300; line-height:1.6; }
+  .gradient { background:linear-gradient(135deg,#818cf8,#c084fc,#f472b6); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+</style>
+</head>
+<body>
+<div class="progress-bar" id="pb"></div>
+
+<!-- ========== SLIDE 1: TITLE ========== -->
+<div class="slide active" id="s1">
+  <div style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;">
+    <div class="slide-num">Apicurio Registry</div>
+    <h1 style="font-size:50px;"><span class="gradient">GitOps Storage</span></h1>
+    <p class="sub" style="max-width:640px;margin-top:16px;">
+      CLI tooling, read-only UI, database-to-GitOps migration, multi-replica support,
+      and test coverage &mdash; everything we built to take GitOps from experimental to production-ready.
+    </p>
+  </div>
+</div>
+
+<!-- ========== SLIDE 2: AGENDA ========== -->
+<div class="slide" id="s2">
+  <div class="slide-num">Agenda</div>
+  <h2>What We'll <span class="gradient">Cover</span></h2>
+  <div style="flex:1;display:flex;flex-direction:column;margin-top:72px;">
+    <div style="display:flex;flex-direction:column;gap:28px;max-width:700px;">
+
+      <div style="display:flex;align-items:center;gap:16px;">
+        <div style="background:rgba(99,102,241,.2);border:1px solid rgba(99,102,241,.5);border-radius:50%;width:40px;height:40px;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:700;color:#818cf8;flex-shrink:0;">1</div>
+        <div style="font-size:20px;color:#c7d2fe;">What is GitOps Storage and how it compares to database storage</div>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:16px;">
+        <div style="background:rgba(99,102,241,.2);border:1px solid rgba(99,102,241,.5);border-radius:50%;width:40px;height:40px;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:700;color:#818cf8;flex-shrink:0;">2</div>
+        <div style="font-size:20px;color:#c7d2fe;">Architecture and components</div>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:16px;">
+        <div style="background:rgba(99,102,241,.2);border:1px solid rgba(99,102,241,.5);border-radius:50%;width:40px;height:40px;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:700;color:#818cf8;flex-shrink:0;">3</div>
+        <div style="font-size:20px;color:#c7d2fe;">What we built: CLI, read-only UI, migration, multi-replica, testing</div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- ========== SLIDE 3: WHAT IS GITOPS STORAGE ========== -->
+<div class="slide" id="s3">
+  <div class="slide-num">Foundation</div>
+  <h2>What is <span class="gradient">GitOps Storage</span>?</h2>
+  <div style="flex:1;display:flex;flex-direction:column;margin-top:72px;">
+
+    <!-- Description -->
+    <p style="font-size:18px;color:#94a3b8;line-height:1.6;margin-bottom:24px;max-width:900px;">
+      Apicurio Registry stores <strong style="color:#c7d2fe;">schemas</strong> &mdash;
+      the agreed-upon data formats that services use to communicate.
+      By default these are stored in a <strong style="color:#f87171;">database</strong>.
+      With GitOps storage, they live in a <strong style="color:#4ade80;">Git repository</strong> instead.
+    </p>
+
+    <!-- Comparison table -->
+    <div style="display:flex;gap:24px;margin-bottom:24px;">
+
+      <!-- Traditional -->
+      <div style="flex:1;background:rgba(239,68,68,.05);border:1px solid rgba(239,68,68,.2);border-radius:12px;padding:24px;">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;">
+          <span style="font-size:28px;">&#128451;</span>
+          <div style="font-size:20px;font-weight:700;color:#f87171;">Database Storage</div>
+        </div>
+        <ul style="list-style:none;font-size:16px;color:#94a3b8;line-height:1.8;">
+          <li>&#8226; Schemas stored in a database (PostgreSQL, MySQL, MSSQL)</li>
+          <li>&#8226; Changes made via REST API or UI</li>
+          <li>&#8226; Anyone with access can edit directly</li>
+          <li>&#8226; No built-in review process</li>
+          <li>&#8226; Read and write</li>
+        </ul>
+      </div>
+
+      <!-- VS divider -->
+      <div style="display:flex;align-items:center;">
+        <div style="background:rgba(99,102,241,.2);border:1px solid rgba(99,102,241,.4);border-radius:50%;width:50px;height:50px;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:700;color:#818cf8;">vs</div>
+      </div>
+
+      <!-- GitOps -->
+      <div style="flex:1;background:rgba(34,197,94,.05);border:1px solid rgba(34,197,94,.2);border-radius:12px;padding:24px;">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;">
+          <span style="font-size:28px;">&#128193;</span>
+          <div style="font-size:20px;font-weight:700;color:#4ade80;">GitOps (Git Repository)</div>
+        </div>
+        <ul style="list-style:none;font-size:16px;color:#94a3b8;line-height:1.8;">
+          <li>&#8226; Schemas stored in Git (GitHub / GitLab)</li>
+          <li>&#8226; Changes made via pull requests</li>
+          <li>&#8226; Every change is reviewed and approved first</li>
+          <li>&#8226; Full history, easy rollback</li>
+          <li>&#8226; Read-only registry</li>
+        </ul>
+      </div>
+
+    </div>
+
+    <!-- Takeaway -->
+    <div style="background:linear-gradient(135deg,rgba(251,191,36,.1),rgba(251,191,36,.05));border-left:3px solid #fbbf24;padding:16px 20px;border-radius:0 8px 8px 0;">
+      <strong style="color:#fbbf24;font-size:16px;">Why GitOps?</strong>
+      <span style="font-size:16px;color:#94a3b8;"> Same review process as your application code. Changes go through pull requests before going live. Every change has a history. Any mistake can be rolled back.</span>
+    </div>
+
+  </div>
+</div>
+
+<!-- ========== SLIDE 3: ARCHITECTURE ========== -->
+<div class="slide" id="s4">
+  <div class="slide-num">Architecture</div>
+  <h2>How It <span class="gradient">Works Inside</span></h2>
+  <div style="flex:1;display:flex;flex-direction:column;justify-content:center;">
+    <svg viewBox="0 0 1000 490" style="width:100%;max-height:calc(100vh - 160px);" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="ah" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6" fill="#818cf8"/></marker>
+        <marker id="ahy" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6" fill="#fbbf24"/></marker>
+        <marker id="ahg" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6" fill="#4ade80"/></marker>
+        <linearGradient id="boxbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="rgba(99,102,241,0.2)"/><stop offset="100%" stop-color="rgba(139,92,246,0.15)"/></linearGradient>
+        <linearGradient id="hlbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="rgba(99,102,241,0.4)"/><stop offset="100%" stop-color="rgba(139,92,246,0.3)"/></linearGradient>
+      </defs>
+
+      <!-- ======= ROW 1: Developer, Git Repo, CI Pipeline, Operator ======= -->
+      <rect x="20" y="10" width="130" height="65" rx="10" fill="url(#boxbg)" stroke="#6366f1" stroke-opacity="0.4"/>
+      <text x="85" y="38" text-anchor="middle" fill="#c7d2fe" font-size="22">&#128100;</text>
+      <text x="85" y="60" text-anchor="middle" fill="#c7d2fe" font-size="11" font-weight="600">Developer</text>
+
+      <rect x="260" y="5" width="170" height="75" rx="10" fill="url(#hlbg)" stroke="#818cf8"/>
+      <text x="345" y="35" text-anchor="middle" fill="#c7d2fe" font-size="22">&#128193;</text>
+      <text x="345" y="55" text-anchor="middle" fill="#c7d2fe" font-size="12" font-weight="700">Git Repository</text>
+      <text x="345" y="70" text-anchor="middle" fill="#94a3b8" font-size="9">GitHub / GitLab</text>
+
+      <rect x="560" y="10" width="130" height="65" rx="10" fill="url(#boxbg)" stroke="#6366f1" stroke-opacity="0.4"/>
+      <text x="625" y="38" text-anchor="middle" fill="#c7d2fe" font-size="22">&#128679;</text>
+      <text x="625" y="60" text-anchor="middle" fill="#c7d2fe" font-size="11" font-weight="600">CI Pipeline</text>
+
+      <rect x="820" y="10" width="130" height="65" rx="10" fill="url(#boxbg)" stroke="#6366f1" stroke-opacity="0.4"/>
+      <text x="885" y="38" text-anchor="middle" fill="#c7d2fe" font-size="22">&#9881;&#65039;</text>
+      <text x="885" y="60" text-anchor="middle" fill="#c7d2fe" font-size="11" font-weight="600">K8s Operator</text>
+
+      <!-- Developer → Git Repo -->
+      <line x1="150" y1="42" x2="258" y2="42" stroke="#818cf8" stroke-width="1.5" marker-end="url(#ah)"/>
+      <text x="204" y="36" text-anchor="middle" fill="#94a3b8" font-size="9">pushes changes</text>
+
+      <!-- Git Repo → Sidecar (straight vertical) -->
+      <line x1="345" y1="80" x2="345" y2="155" stroke="#fbbf24" stroke-width="1.5" marker-end="url(#ahy)"/>
+      <text x="360" y="122" fill="#94a3b8" font-size="9">pulls from</text>
+
+      <!-- CI Pipeline → Registry validation -->
+      <line x1="625" y1="75" x2="625" y2="155" stroke="#818cf8" stroke-width="1.5" marker-end="url(#ah)"/>
+      <text x="640" y="118" fill="#94a3b8" font-size="9">validates proposed</text>
+      <text x="640" y="130" fill="#94a3b8" font-size="9">changes (dry run)</text>
+
+      <!-- Operator → Pod -->
+      <line x1="885" y1="75" x2="885" y2="155" stroke="#818cf8" stroke-width="1.5" marker-end="url(#ah)"/>
+      <text x="900" y="118" fill="#94a3b8" font-size="9">creates &amp;</text>
+      <text x="900" y="130" fill="#94a3b8" font-size="9">manages</text>
+
+      <!-- ======= ROW 2: Kubernetes Pod ======= -->
+      <rect x="10" y="160" width="940" height="200" rx="14" fill="none" stroke="#6366f1" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="8 4"/>
+      <rect x="20" y="151" width="120" height="16" rx="4" fill="#0f172a"/>
+      <text x="80" y="163" text-anchor="middle" fill="#64748b" font-size="9" font-weight="600" letter-spacing="1.5">KUBERNETES POD</text>
+
+      <!-- Sidecar -->
+      <rect x="30" y="180" width="180" height="120" rx="10" fill="rgba(30,41,59,0.8)" stroke="#fbbf24" stroke-opacity="0.3"/>
+      <text x="120" y="210" text-anchor="middle" fill="#c7d2fe" font-size="18">&#128260;</text>
+      <text x="120" y="230" text-anchor="middle" fill="#fbbf24" font-size="12" font-weight="600">Git Sync Sidecar</text>
+      <text x="120" y="252" text-anchor="middle" fill="#94a3b8" font-size="10">Pulls latest files from Git</text>
+
+      <!-- Sidecar → Shared Folder -->
+      <line x1="210" y1="245" x2="268" y2="245" stroke="#fbbf24" stroke-width="1.5" marker-end="url(#ahy)"/>
+      <text x="239" y="237" text-anchor="middle" fill="#94a3b8" font-size="9">writes files</text>
+
+      <!-- Shared Folder -->
+      <rect x="270" y="210" width="110" height="70" rx="10" fill="rgba(99,102,241,0.1)" stroke="#818cf8" stroke-opacity="0.4" stroke-width="2"/>
+      <text x="325" y="236" text-anchor="middle" fill="#c7d2fe" font-size="18">&#128194;</text>
+      <text x="325" y="253" text-anchor="middle" fill="#818cf8" font-size="10" font-weight="600">Shared Folder</text>
+      <text x="325" y="268" text-anchor="middle" fill="#64748b" font-size="7">(emptyDir volume)</text>
+
+      <!-- Shared Folder → Registry -->
+      <line x1="380" y1="245" x2="438" y2="245" stroke="#818cf8" stroke-width="1.5" marker-end="url(#ah)"/>
+      <text x="409" y="237" text-anchor="middle" fill="#94a3b8" font-size="9">reads</text>
+
+      <!-- Registry box -->
+      <rect x="440" y="175" width="490" height="165" rx="10" fill="rgba(30,41,59,0.8)" stroke="#6366f1" stroke-opacity="0.3"/>
+      <text x="460" y="197" fill="#c7d2fe" font-size="14">&#128218;</text>
+      <text x="480" y="197" fill="#c7d2fe" font-size="12" font-weight="600">Apicurio Registry</text>
+
+      <!-- Step 1 -->
+      <rect x="460" y="208" width="140" height="50" rx="8" fill="rgba(15,23,42,0.5)"/>
+      <text x="530" y="226" text-anchor="middle" fill="#818cf8" font-size="9" font-weight="600">STEP 1</text>
+      <text x="530" y="241" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="500">Detect Changes</text>
+      <text x="530" y="253" text-anchor="middle" fill="#94a3b8" font-size="9">Polling engine checks</text>
+
+      <line x1="600" y1="233" x2="618" y2="233" stroke="#818cf8" stroke-width="1.5" marker-end="url(#ah)"/>
+
+      <!-- Step 2 -->
+      <rect x="620" y="208" width="140" height="50" rx="8" fill="rgba(15,23,42,0.5)"/>
+      <text x="690" y="226" text-anchor="middle" fill="#818cf8" font-size="9" font-weight="600">STEP 2</text>
+      <text x="690" y="241" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="500">Load &amp; Swap</text>
+      <text x="690" y="253" text-anchor="middle" fill="#94a3b8" font-size="9">Zero-downtime update</text>
+
+      <line x1="760" y1="233" x2="778" y2="233" stroke="#818cf8" stroke-width="1.5" marker-end="url(#ah)"/>
+
+      <!-- Step 3 -->
+      <rect x="780" y="208" width="130" height="50" rx="8" fill="rgba(15,23,42,0.5)"/>
+      <text x="845" y="226" text-anchor="middle" fill="#818cf8" font-size="9" font-weight="600">STEP 3</text>
+      <text x="845" y="241" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="500">Serve Schemas</text>
+      <text x="845" y="253" text-anchor="middle" fill="#94a3b8" font-size="9">Read-only</text>
+
+      <!-- Dry-Run Validation box -->
+      <rect x="460" y="270" width="310" height="45" rx="8" fill="rgba(15,23,42,0.5)"/>
+      <text x="615" y="290" text-anchor="middle" fill="#818cf8" font-size="9" font-weight="600">DRY-RUN VALIDATION</text>
+      <text x="615" y="305" text-anchor="middle" fill="#94a3b8" font-size="9">Tests proposed schema changes before they go live</text>
+
+      <!-- ======= Registry → Consumers ======= -->
+      <line x1="685" y1="340" x2="685" y2="390" stroke="#4ade80" stroke-width="1.5" marker-end="url(#ahg)"/>
+      <text x="700" y="370" fill="#94a3b8" font-size="9">serves schemas to</text>
+
+      <!-- ======= ROW 3: Consumers ======= -->
+      <rect x="200" y="420" width="140" height="60" rx="10" fill="url(#boxbg)" stroke="#6366f1" stroke-opacity="0.4"/>
+      <text x="270" y="445" text-anchor="middle" fill="#c7d2fe" font-size="18">&#128230;</text>
+      <text x="270" y="463" text-anchor="middle" fill="#c7d2fe" font-size="11" font-weight="600">Microservices</text>
+      <text x="270" y="475" text-anchor="middle" fill="#94a3b8" font-size="9">fetch schemas to process data</text>
+
+      <rect x="430" y="420" width="140" height="60" rx="10" fill="url(#boxbg)" stroke="#6366f1" stroke-opacity="0.4"/>
+      <text x="500" y="445" text-anchor="middle" fill="#c7d2fe" font-size="18">&#127760;</text>
+      <text x="500" y="463" text-anchor="middle" fill="#c7d2fe" font-size="11" font-weight="600">Registry UI</text>
+      <text x="500" y="475" text-anchor="middle" fill="#94a3b8" font-size="9">browse &amp; search (read-only)</text>
+
+      <rect x="660" y="420" width="140" height="60" rx="10" fill="url(#boxbg)" stroke="#6366f1" stroke-opacity="0.4"/>
+      <text x="730" y="445" text-anchor="middle" fill="#c7d2fe" font-size="18">&#128187;</text>
+      <text x="730" y="463" text-anchor="middle" fill="#c7d2fe" font-size="11" font-weight="600">acr CLI</text>
+      <text x="730" y="475" text-anchor="middle" fill="#94a3b8" font-size="9">acr gitops status / sync / validate</text>
+
+      <line x1="685" y1="393" x2="270" y2="420" stroke="#4ade80" stroke-width="1" stroke-opacity="0.3"/>
+      <line x1="685" y1="393" x2="500" y2="420" stroke="#4ade80" stroke-width="1" stroke-opacity="0.3"/>
+      <line x1="685" y1="393" x2="730" y2="420" stroke="#4ade80" stroke-width="1" stroke-opacity="0.3"/>
+
+    </svg>
+  </div>
+</div>
+
+<!-- ========== SLIDE 4: COMPONENT DETAILS ========== -->
+<div class="slide" id="s5">
+  <div class="slide-num">Components</div>
+  <h2>What Each <span class="gradient">Component Does</span></h2>
+  <div style="flex:1;display:flex;gap:40px;margin-top:72px;overflow-y:auto;max-height:calc(100vh - 160px);">
+    <!-- Left column -->
+    <div style="flex:1;display:flex;flex-direction:column;gap:18px;">
+
+      <div style="display:flex;align-items:flex-start;gap:14px;">
+        <span style="font-size:24px;flex-shrink:0;margin-top:2px;">&#128193;</span>
+        <div>
+          <div style="font-size:18px;font-weight:600;color:#c7d2fe;">Git Repository</div>
+          <ul style="list-style:none;font-size:18px;color:#94a3b8;line-height:1.6;margin-top:4px;">
+            <li>&#8226; Single source of truth for all schemas and metadata</li>
+            <li>&#8226; Holds .avsc, .proto, .json files with YAML metadata</li>
+            <li>&#8226; All changes go through pull requests &mdash; reviewed before merge</li>
+          </ul>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:flex-start;gap:14px;">
+        <span style="font-size:24px;flex-shrink:0;margin-top:2px;">&#128679;</span>
+        <div>
+          <div style="font-size:18px;font-weight:600;color:#c7d2fe;">CI Pipeline</div>
+          <ul style="list-style:none;font-size:18px;color:#94a3b8;line-height:1.6;margin-top:4px;">
+            <li>&#8226; Triggered when a pull request is opened</li>
+            <li>&#8226; Sends proposed files to registry's dry-run validation endpoint</li>
+            <li>&#8226; Pass &rarr; PR can be merged | Fail &rarr; PR blocked</li>
+          </ul>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:flex-start;gap:14px;">
+        <span style="font-size:24px;flex-shrink:0;margin-top:2px;">&#128260;</span>
+        <div>
+          <div style="font-size:18px;font-weight:600;color:#c7d2fe;">Git Sync Sidecar</div>
+          <ul style="list-style:none;font-size:18px;color:#94a3b8;line-height:1.6;margin-top:4px;">
+            <li>&#8226; Helper process running alongside registry in the same K8s pod</li>
+            <li>&#8226; Clones the Git repository and checks for new commits</li>
+            <li>&#8226; Writes latest files to a shared folder for the registry to read</li>
+          </ul>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:flex-start;gap:14px;">
+        <span style="font-size:24px;flex-shrink:0;margin-top:2px;">&#128194;</span>
+        <div>
+          <div style="font-size:18px;font-weight:600;color:#c7d2fe;">Shared Folder <span style="font-size:13px;color:#64748b;font-weight:400;">(emptyDir volume)</span></div>
+          <ul style="list-style:none;font-size:18px;color:#94a3b8;line-height:1.6;margin-top:4px;">
+            <li>&#8226; Temporary directory on the pod</li>
+            <li>&#8226; Sidecar writes files here, registry reads from here</li>
+            <li>&#8226; Deleted when the pod is removed</li>
+          </ul>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Right column -->
+    <div style="flex:1;display:flex;flex-direction:column;gap:18px;">
+
+      <div style="display:flex;align-items:flex-start;gap:14px;">
+        <span style="font-size:24px;flex-shrink:0;margin-top:2px;">&#128218;</span>
+        <div>
+          <div style="font-size:18px;font-weight:600;color:#c7d2fe;">Apicurio Registry</div>
+          <ul style="list-style:none;font-size:18px;color:#94a3b8;line-height:1.6;margin-top:4px;">
+            <li>&#8226; Polling engine watches the shared folder for changes</li>
+            <li>&#8226; Loads new files into inactive in-memory DB (H2), then swaps to active</li>
+            <li>&#8226; Zero-downtime updates</li>
+            <li>&#8226; Serves schemas via read-only API</li>
+            <li>&#8226; Provides dry-run validation endpoint for CI</li>
+          </ul>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:flex-start;gap:14px;">
+        <span style="font-size:24px;flex-shrink:0;margin-top:2px;">&#9881;&#65039;</span>
+        <div>
+          <div style="font-size:18px;font-weight:600;color:#c7d2fe;">K8s Operator</div>
+          <ul style="list-style:none;font-size:18px;color:#94a3b8;line-height:1.6;margin-top:4px;">
+            <li>&#8226; Automates deployment on Kubernetes / OpenShift</li>
+            <li>&#8226; Creates the pod with sidecar, registry, and shared folder</li>
+            <li>&#8226; Manages secrets (Git credentials, HMAC keys)</li>
+          </ul>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:flex-start;gap:14px;">
+        <span style="font-size:24px;flex-shrink:0;margin-top:2px;">&#128187;</span>
+        <div>
+          <div style="font-size:18px;font-weight:600;color:#c7d2fe;">acr CLI</div>
+          <ul style="list-style:none;font-size:18px;color:#94a3b8;line-height:1.6;margin-top:4px;">
+            <li>&#8226; <code style="color:#818cf8;">acr gitops status</code> &mdash; shows sync health of the registry</li>
+            <li>&#8226; <code style="color:#818cf8;">acr gitops sync</code> &mdash; triggers an immediate sync</li>
+            <li>&#8226; <code style="color:#818cf8;">acr gitops validate</code> &mdash; validates a Git ref without affecting live data</li>
+          </ul>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- ========== SLIDE 6: SETUP & DATA FLOW ========== -->
+<div class="slide" id="s6">
+  <div class="slide-num">Setup</div>
+  <h2>What a Company <span class="gradient">Sets Up</span></h2>
+  <div style="flex:1;display:flex;flex-direction:column;justify-content:center;">
+    <svg viewBox="0 0 1000 500" style="width:100%;max-height:calc(100vh - 160px);" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="a4" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6" fill="#818cf8"/></marker>
+        <marker id="a4y" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6" fill="#fbbf24"/></marker>
+        <marker id="a4g" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6" fill="#4ade80"/></marker>
+        <linearGradient id="b4" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="rgba(99,102,241,0.2)"/><stop offset="100%" stop-color="rgba(139,92,246,0.15)"/></linearGradient>
+        <linearGradient id="h4" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="rgba(99,102,241,0.4)"/><stop offset="100%" stop-color="rgba(139,92,246,0.3)"/></linearGradient>
+      </defs>
+
+      <!-- ======= SECTION LABEL: What the company provides ======= -->
+      <rect x="10" y="10" width="980" height="130" rx="12" fill="none" stroke="#4ade80" stroke-opacity="0.25" stroke-width="1.5" stroke-dasharray="6 4"/>
+      <rect x="20" y="2" width="200" height="16" rx="4" fill="#0f172a"/>
+      <text x="120" y="13" text-anchor="middle" fill="#4ade80" font-size="9" font-weight="600" letter-spacing="1.5">WHAT THE COMPANY PROVIDES</text>
+
+      <!-- Git Repo -->
+      <rect x="40" y="35" width="200" height="85" rx="10" fill="url(#h4)" stroke="#818cf8"/>
+      <text x="140" y="62" text-anchor="middle" fill="#c7d2fe" font-size="22">&#128193;</text>
+      <text x="140" y="82" text-anchor="middle" fill="#c7d2fe" font-size="12" font-weight="700">Git Repository</text>
+      <text x="140" y="97" text-anchor="middle" fill="#94a3b8" font-size="10">GitHub / GitLab</text>
+      <text x="140" y="112" text-anchor="middle" fill="#94a3b8" font-size="10">with schemas &amp; metadata files</text>
+
+      <!-- K8s Operator -->
+      <rect x="400" y="35" width="200" height="85" rx="10" fill="url(#b4)" stroke="#6366f1" stroke-opacity="0.4"/>
+      <text x="500" y="62" text-anchor="middle" fill="#c7d2fe" font-size="22">&#9881;&#65039;</text>
+      <text x="500" y="82" text-anchor="middle" fill="#c7d2fe" font-size="12" font-weight="700">Apicurio Registry Operator</text>
+      <text x="500" y="97" text-anchor="middle" fill="#94a3b8" font-size="10">Kubernetes / OpenShift</text>
+      <text x="500" y="112" text-anchor="middle" fill="#94a3b8" font-size="10">creates &amp; manages the registry</text>
+
+      <!-- CI Pipeline (optional) -->
+      <rect x="760" y="35" width="200" height="85" rx="10" fill="url(#b4)" stroke="#6366f1" stroke-opacity="0.3" stroke-dasharray="4 3"/>
+      <text x="860" y="62" text-anchor="middle" fill="#c7d2fe" font-size="22">&#128679;</text>
+      <text x="860" y="82" text-anchor="middle" fill="#c7d2fe" font-size="12" font-weight="600">CI Pipeline</text>
+      <text x="860" y="97" text-anchor="middle" fill="#94a3b8" font-size="10">GitHub Actions / Tekton</text>
+      <text x="860" y="112" text-anchor="middle" fill="#94a3b8" font-size="10">validates schemas before merge</text>
+      <text x="960" y="48" fill="#94a3b8" font-size="7" font-style="italic" text-anchor="end">optional but</text>
+      <text x="960" y="58" fill="#94a3b8" font-size="7" font-style="italic" text-anchor="end">recommended</text>
+
+      <!-- ======= Arrow: Operator creates the pod ======= -->
+      <line x1="500" y1="120" x2="500" y2="175" stroke="#818cf8" stroke-width="1.5" marker-end="url(#a4)"/>
+      <text x="515" y="158" fill="#94a3b8" font-size="9">creates</text>
+
+      <!-- ======= SECTION LABEL: What the operator creates ======= -->
+      <rect x="10" y="180" width="980" height="170" rx="12" fill="none" stroke="#818cf8" stroke-opacity="0.25" stroke-width="1.5" stroke-dasharray="6 4"/>
+      <rect x="20" y="172" width="220" height="16" rx="4" fill="#0f172a"/>
+      <text x="130" y="183" text-anchor="middle" fill="#818cf8" font-size="9" font-weight="600" letter-spacing="1.5">WHAT THE OPERATOR CREATES</text>
+
+      <!-- Sidecar -->
+      <rect x="40" y="205" width="180" height="120" rx="10" fill="rgba(30,41,59,0.8)" stroke="#fbbf24" stroke-opacity="0.3"/>
+      <text x="130" y="235" text-anchor="middle" fill="#c7d2fe" font-size="20">&#128260;</text>
+      <text x="130" y="258" text-anchor="middle" fill="#fbbf24" font-size="12" font-weight="600">Git Sync Sidecar</text>
+      <text x="130" y="285" text-anchor="middle" fill="#94a3b8" font-size="10">Pulls latest files from Git</text>
+
+      <!-- Arrow: Git Repo → Sidecar -->
+      <line x1="140" y1="120" x2="140" y2="203" stroke="#fbbf24" stroke-width="1.5" marker-end="url(#a4y)"/>
+      <text x="110" y="165" fill="#94a3b8" font-size="9">pulls from</text>
+
+      <!-- Arrow: Sidecar → Shared Folder -->
+      <line x1="220" y1="265" x2="298" y2="265" stroke="#fbbf24" stroke-width="1.5" marker-end="url(#a4y)"/>
+      <text x="259" y="256" text-anchor="middle" fill="#94a3b8" font-size="9">writes files</text>
+
+      <!-- Shared Folder -->
+      <rect x="300" y="225" width="120" height="80" rx="10" fill="rgba(99,102,241,0.1)" stroke="#818cf8" stroke-opacity="0.4" stroke-width="2"/>
+      <text x="360" y="255" text-anchor="middle" fill="#c7d2fe" font-size="20">&#128194;</text>
+      <text x="360" y="275" text-anchor="middle" fill="#818cf8" font-size="11" font-weight="600">Shared Folder</text>
+      <text x="360" y="288" text-anchor="middle" fill="#64748b" font-size="8">(emptyDir volume)</text>
+
+      <!-- Arrow: Shared Folder → Registry -->
+      <line x1="420" y1="265" x2="498" y2="265" stroke="#818cf8" stroke-width="1.5" marker-end="url(#a4)"/>
+      <text x="459" y="260" text-anchor="middle" fill="#94a3b8" font-size="9">reads</text>
+
+      <!-- Registry -->
+      <rect x="500" y="200" width="280" height="130" rx="10" fill="rgba(30,41,59,0.8)" stroke="#6366f1" stroke-opacity="0.3"/>
+      <text x="640" y="228" text-anchor="middle" fill="#c7d2fe" font-size="20">&#128218;</text>
+      <text x="640" y="250" text-anchor="middle" fill="#c7d2fe" font-size="13" font-weight="700">Apicurio Registry</text>
+      <text x="640" y="270" text-anchor="middle" fill="#94a3b8" font-size="10">Picks up new schemas,</text>
+      <text x="640" y="284" text-anchor="middle" fill="#94a3b8" font-size="10">updates without any downtime,</text>
+      <text x="640" y="298" text-anchor="middle" fill="#94a3b8" font-size="10">serves them to all clients (read-only)</text>
+
+      <!-- CI → Registry validation arrow -->
+      <line x1="860" y1="120" x2="750" y2="198" stroke="#818cf8" stroke-width="1" stroke-dasharray="5 3" marker-end="url(#a4)"/>
+      <text x="820" y="155" fill="#94a3b8" font-size="8">validates proposed</text>
+      <text x="820" y="165" fill="#94a3b8" font-size="8">changes (dry run)</text>
+
+      <!-- ======= Arrow: Registry → Consumers ======= -->
+      <line x1="640" y1="330" x2="640" y2="385" stroke="#4ade80" stroke-width="1.5" marker-end="url(#a4g)"/>
+      <text x="655" y="362" fill="#94a3b8" font-size="9">serves schemas to</text>
+
+      <!-- ======= SECTION LABEL: Who uses it ======= -->
+      <rect x="10" y="390" width="980" height="100" rx="12" fill="none" stroke="#4ade80" stroke-opacity="0.15" stroke-width="1.5" stroke-dasharray="6 4"/>
+      <rect x="20" y="382" width="120" height="16" rx="4" fill="#0f172a"/>
+      <text x="80" y="393" text-anchor="middle" fill="#4ade80" font-size="9" font-weight="600" letter-spacing="1.5">WHO USES IT</text>
+
+      <!-- Consumer boxes -->
+      <rect x="120" y="410" width="170" height="60" rx="10" fill="url(#b4)" stroke="#6366f1" stroke-opacity="0.3"/>
+      <text x="205" y="435" text-anchor="middle" fill="#c7d2fe" font-size="18">&#128230;</text>
+      <text x="205" y="455" text-anchor="middle" fill="#c7d2fe" font-size="11" font-weight="600">Microservices</text>
+      <text x="205" y="467" text-anchor="middle" fill="#94a3b8" font-size="9">fetch schemas to process data</text>
+
+      <rect x="410" y="410" width="170" height="60" rx="10" fill="url(#b4)" stroke="#6366f1" stroke-opacity="0.3"/>
+      <text x="495" y="435" text-anchor="middle" fill="#c7d2fe" font-size="18">&#127760;</text>
+      <text x="495" y="455" text-anchor="middle" fill="#c7d2fe" font-size="11" font-weight="600">Registry UI</text>
+      <text x="495" y="467" text-anchor="middle" fill="#94a3b8" font-size="9">browse &amp; search (read-only)</text>
+
+      <rect x="700" y="410" width="170" height="60" rx="10" fill="url(#b4)" stroke="#6366f1" stroke-opacity="0.3"/>
+      <text x="785" y="435" text-anchor="middle" fill="#c7d2fe" font-size="18">&#128187;</text>
+      <text x="785" y="455" text-anchor="middle" fill="#c7d2fe" font-size="11" font-weight="600">acr CLI</text>
+      <text x="785" y="467" text-anchor="middle" fill="#94a3b8" font-size="9">acr gitops status / sync / validate</text>
+
+      <!-- Lines from Registry to consumers -->
+      <line x1="640" y1="388" x2="205" y2="408" stroke="#4ade80" stroke-width="1" stroke-opacity="0.3"/>
+      <line x1="640" y1="388" x2="495" y2="408" stroke="#4ade80" stroke-width="1" stroke-opacity="0.3"/>
+      <line x1="640" y1="388" x2="785" y2="408" stroke="#4ade80" stroke-width="1" stroke-opacity="0.3"/>
+
+    </svg>
+  </div>
+</div>
+
+<!-- ========== SLIDE 7: CLI TOOLING ========== -->
+<div class="slide" id="s7">
+  <div class="slide-num">Problem 1 &middot; Tooling</div>
+  <h2><span class="gradient">CLI Commands</span> for GitOps Management</h2>
+  <p style="font-size:17px;color:#94a3b8;margin-bottom:8px;">
+    Added <code style="color:#818cf8;">acr gitops</code> command group so operators and CI pipelines can manage GitOps storage from the command line instead of raw HTTP requests.
+  </p>
+  <div style="flex:1;display:flex;gap:24px;margin-top:16px;">
+  <div style="flex:1;display:flex;flex-direction:column;gap:16px;overflow-y:auto;max-height:calc(100vh - 200px);">
+
+    <!-- status -->
+    <div>
+      <div style="font-size:18px;font-weight:600;color:#c7d2fe;margin-bottom:6px;">1. acr gitops status</div>
+      <p style="font-size:14px;color:#94a3b8;line-height:1.5;margin-bottom:10px;">Check if the registry is in sync with Git. Shows the current state, what commit it's on, how many schemas are loaded, and whether there are errors.</p>
+      <div style="display:flex;gap:10px;">
+        <div style="flex:1;font-family:monospace;font-size:10px;background:rgba(34,197,94,.04);border:1px solid rgba(34,197,94,.15);border-radius:8px;padding:10px;line-height:1.6;color:#c7d2fe;">
+          <span style="color:#4ade80;">$</span> acr gitops status<br>
+          Sync State&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#4ade80;">IDLE</span><br>
+          Last Successful Sync&nbsp;2026-11-29T10:30:01Z<br>
+          Last Sync Attempt&nbsp;&nbsp;&nbsp;2026-11-29T10:30:01Z<br>
+          Groups&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;5<br>
+          Artifacts&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;42<br>
+          Versions&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;87<br>
+          Sources&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;schemas=a3f2c1d, payments=b7e4a9f<br>
+          Errors&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(none)
+        </div>
+        <div style="flex:1;font-family:monospace;font-size:10px;background:rgba(239,68,68,.04);border:1px solid rgba(239,68,68,.15);border-radius:8px;padding:10px;line-height:1.6;color:#c7d2fe;">
+          <span style="color:#4ade80;">$</span> acr gitops status<br>
+          Sync State&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#f87171;">ERROR</span><br>
+          Last Successful Sync&nbsp;2026-11-29T05:12:00Z<br>
+          Last Sync Attempt&nbsp;&nbsp;&nbsp;2026-11-29T10:30:01Z<br>
+          Groups&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;5<br>
+          Artifacts&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;42<br>
+          Versions&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;87<br>
+          Sources&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;schemas=a3f2c1d, payments=b7e4a9f<br>
+          Errors&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#f87171;">[schemas] git.example.com: Connection refused</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- sync -->
+    <div>
+      <div style="font-size:18px;font-weight:600;color:#c7d2fe;margin-bottom:6px;">2. acr gitops sync</div>
+      <p style="font-size:14px;color:#94a3b8;line-height:1.5;margin-bottom:10px;">After merging a change, trigger an immediate pull from Git instead of waiting for the next poll cycle. Without <code style="color:#818cf8;">--wait</code>, it returns immediately without knowing the result. With <code style="color:#818cf8;">--wait</code>, it stays running and checks the status until the sync succeeds or fails &mdash; useful in CI where you need the result before the next step.</p>
+      <div style="display:flex;gap:10px;">
+        <div style="flex:1;font-family:monospace;font-size:10px;background:rgba(34,197,94,.04);border:1px solid rgba(34,197,94,.15);border-radius:8px;padding:10px;line-height:1.6;color:#c7d2fe;">
+          <span style="color:#4ade80;">$</span> acr gitops sync --wait<br>
+          Sync State&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#4ade80;">IDLE</span><br>
+          Last Successful Sync&nbsp;2026-11-29T10:32:15Z<br>
+          Last Sync Attempt&nbsp;&nbsp;&nbsp;2026-11-29T10:32:15Z<br>
+          Groups&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;5<br>
+          Artifacts&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;42<br>
+          Versions&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;87<br>
+          Sources&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;schemas=<span style="color:#4ade80;">b8e5f2a</span>, payments=b7e4a9f<br>
+          Errors&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(none)
+        </div>
+        <div style="flex:1;font-family:monospace;font-size:10px;background:rgba(239,68,68,.04);border:1px solid rgba(239,68,68,.15);border-radius:8px;padding:10px;line-height:1.6;color:#c7d2fe;">
+          <span style="color:#4ade80;">$</span> acr gitops sync --wait<br>
+          Sync State&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#f87171;">ERROR</span><br>
+          Last Successful Sync&nbsp;2026-11-29T05:12:00Z<br>
+          Last Sync Attempt&nbsp;&nbsp;&nbsp;2026-11-29T10:32:15Z<br>
+          Groups&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;5<br>
+          Artifacts&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;42<br>
+          Versions&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;87<br>
+          Sources&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;schemas=a3f2c1d, payments=b7e4a9f<br>
+          Errors&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#f87171;">[schemas] user.yaml: Failed to parse YAML</span><br>
+          <span style="color:#f87171;">Synchronization failed.</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- validate -->
+    <div>
+      <div style="font-size:18px;font-weight:600;color:#c7d2fe;margin-bottom:6px;">3. acr gitops validate</div>
+      <p style="font-size:14px;color:#94a3b8;line-height:1.5;margin-bottom:10px;">Before merging a PR, test if the proposed schemas are valid. Specify <code style="color:#818cf8;">--repo</code> (which configured repository to validate against) and <code style="color:#818cf8;">--ref</code> (the Git branch to test). The registry pulls that branch, tries loading it, and reports pass or fail &mdash; without affecting live data.</p>
+      <div style="display:flex;gap:10px;">
+        <div style="flex:1;font-family:monospace;font-size:10px;background:rgba(34,197,94,.04);border:1px solid rgba(34,197,94,.15);border-radius:8px;padding:10px;line-height:1.6;color:#c7d2fe;">
+          <span style="color:#4ade80;">$</span> acr gitops validate \<br>
+          &nbsp;&nbsp;--repo schemas --ref feature/add-user<br>
+          Task ID&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dGVzdC1...<br>
+          Repo ID&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;schemas<br>
+          Ref&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;feature/add-user<br>
+          Result&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#4ade80;">Success</span><br>
+          Groups&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;5<br>
+          Artifacts&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;43<br>
+          Versions&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;88<br>
+          Created At&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;2026-11-29T10:35:00Z<br>
+          Completed At&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;2026-11-29T10:35:04Z<br>
+          Errors&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(none)
+        </div>
+        <div style="flex:1;font-family:monospace;font-size:10px;background:rgba(239,68,68,.04);border:1px solid rgba(239,68,68,.15);border-radius:8px;padding:10px;line-height:1.6;color:#c7d2fe;">
+          <span style="color:#4ade80;">$</span> acr gitops validate \<br>
+          &nbsp;&nbsp;--repo schemas --ref feature/add-order<br>
+          Task ID&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;eHl6YS0...<br>
+          Repo ID&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;schemas<br>
+          Ref&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;feature/add-order<br>
+          Result&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#f87171;">Failure</span><br>
+          Groups&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;5<br>
+          Artifacts&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;42<br>
+          Versions&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;87<br>
+          Created At&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;2026-11-29T10:36:00Z<br>
+          Completed At&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;2026-11-29T10:36:03Z<br>
+          Errors&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#f87171;">[schemas] order.avsc: Invalid Avro schema</span>
+        </div>
+      </div>
+    </div>
+
+  </div>
+  <!-- States panel -->
+  <div style="flex:0 0 200px;background:rgba(30,41,59,.8);border:1px solid rgba(99,102,241,.2);border-radius:12px;padding:18px;align-self:flex-start;">
+    <div style="font-size:14px;font-weight:600;color:#c7d2fe;margin-bottom:14px;">Sync States</div>
+    <div style="display:flex;flex-direction:column;gap:12px;">
+      <div>
+        <div style="font-size:13px;font-weight:600;color:#94a3b8;">INITIALIZING</div>
+        <div style="font-size:12px;color:#64748b;">Starting up, no data yet</div>
+      </div>
+      <div>
+        <div style="font-size:13px;font-weight:600;color:#4ade80;">IDLE</div>
+        <div style="font-size:12px;color:#64748b;">In sync, serving latest data</div>
+      </div>
+      <div>
+        <div style="font-size:13px;font-weight:600;color:#fbbf24;">LOADING</div>
+        <div style="font-size:12px;color:#64748b;">Detected changes, loading</div>
+      </div>
+      <div>
+        <div style="font-size:13px;font-weight:600;color:#a78bfa;">SWITCHING</div>
+        <div style="font-size:12px;color:#64748b;">Swapping databases</div>
+      </div>
+      <div>
+        <div style="font-size:13px;font-weight:600;color:#f87171;">ERROR</div>
+        <div style="font-size:12px;color:#64748b;">Sync failed, serving old data</div>
+      </div>
+    </div>
+  </div>
+  </div>
+</div>
+
+<!-- ========== SLIDE 8: HOW CLI COMMANDS WORK ========== -->
+<div class="slide" id="s8">
+  <div class="slide-num">Problem 1 &middot; Tooling (contd.)</div>
+  <h2>How the Commands <span class="gradient">Work Internally</span></h2>
+  <div style="flex:1;display:flex;flex-direction:column;margin-top:40px;overflow-y:auto;max-height:calc(100vh - 200px);">
+
+    <div style="display:flex;flex-direction:column;gap:20px;">
+
+      <!-- status -->
+      <div>
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;">
+          <div style="font-size:17px;font-weight:600;color:#818cf8;">acr gitops status</div>
+          <div style="font-size:12px;color:#64748b;background:rgba(99,102,241,.1);border-radius:4px;padding:2px 8px;">Lightest</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+          <div style="background:rgba(99,102,241,.1);border:1px solid rgba(99,102,241,.2);border-radius:6px;padding:6px 12px;font-size:13px;color:#c7d2fe;font-weight:600;">CLI</div>
+          <div style="color:#818cf8;font-size:14px;">&#8594;</div>
+          <div style="background:rgba(99,102,241,.1);border:1px solid rgba(99,102,241,.2);border-radius:6px;padding:6px 12px;font-size:13px;color:#c7d2fe;font-weight:600;">Registry API</div>
+          <div style="color:#818cf8;font-size:14px;">&#8594;</div>
+          <div style="background:rgba(99,102,241,.1);border:1px solid rgba(99,102,241,.2);border-radius:6px;padding:6px 12px;font-size:13px;color:#c7d2fe;font-weight:600;">Reads status from memory</div>
+        </div>
+        <p style="font-size:14px;color:#94a3b8;line-height:1.5;">
+          The CLI calls the registry's status API. The registry returns the current state it already holds in memory &mdash; sync state, last sync time, schema counts, and any errors. No disk reads, no Git operations.
+        </p>
+      </div>
+
+      <div style="border-top:1px solid rgba(99,102,241,.1);"></div>
+
+      <!-- sync -->
+      <div>
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;">
+          <div style="font-size:17px;font-weight:600;color:#fbbf24;">acr gitops sync</div>
+          <div style="font-size:12px;color:#64748b;background:rgba(251,191,36,.1);border-radius:4px;padding:2px 8px;">Registry-side only</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+          <div style="background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.2);border-radius:6px;padding:6px 12px;font-size:13px;color:#fbbf24;font-weight:600;">CLI</div>
+          <div style="color:#fbbf24;font-size:14px;">&#8594;</div>
+          <div style="background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.2);border-radius:6px;padding:6px 12px;font-size:13px;color:#fbbf24;font-weight:600;">Registry API</div>
+          <div style="color:#fbbf24;font-size:14px;">&#8594;</div>
+          <div style="background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.2);border-radius:6px;padding:6px 12px;font-size:13px;color:#fbbf24;font-weight:600;">Polling Engine</div>
+          <div style="color:#fbbf24;font-size:14px;">&#8594;</div>
+          <div style="background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.2);border-radius:6px;padding:6px 12px;font-size:13px;color:#fbbf24;font-weight:600;">Re-reads Shared Folder</div>
+          <div style="color:#fbbf24;font-size:14px;">&#8594;</div>
+          <div style="background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.2);border-radius:6px;padding:6px 12px;font-size:13px;color:#fbbf24;font-weight:600;">Load &amp; Swap</div>
+        </div>
+        <p style="font-size:14px;color:#94a3b8;line-height:1.5;">
+          The CLI tells the registry to re-read the shared folder immediately instead of waiting for the next poll cycle. If the sidecar has already pulled new files from Git, the registry picks them up and swaps the data. The sidecar itself is not triggered &mdash; it continues pulling from Git on its own schedule.
+        </p>
+      </div>
+
+      <div style="border-top:1px solid rgba(99,102,241,.1);"></div>
+
+      <!-- validate -->
+      <div>
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;">
+          <div style="font-size:17px;font-weight:600;color:#4ade80;">acr gitops validate</div>
+          <div style="font-size:12px;color:#64748b;background:rgba(34,197,94,.1);border-radius:4px;padding:2px 8px;">Full chain</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <div style="background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.2);border-radius:6px;padding:6px 12px;font-size:13px;color:#4ade80;font-weight:600;">CLI</div>
+          <div style="color:#4ade80;font-size:14px;">&#8594;</div>
+          <div style="background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.2);border-radius:6px;padding:6px 12px;font-size:13px;color:#4ade80;font-weight:600;">Registry API</div>
+          <div style="color:#4ade80;font-size:14px;">&#8594;</div>
+          <div style="background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.2);border-radius:6px;padding:6px 12px;font-size:13px;color:#4ade80;font-weight:600;">Sidecar</div>
+          <div style="color:#4ade80;font-size:14px;">&#8594;</div>
+          <div style="background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.2);border-radius:6px;padding:6px 12px;font-size:13px;color:#4ade80;font-weight:600;">Git Remote</div>
+          <div style="color:#4ade80;font-size:14px;">&#8594;</div>
+          <div style="background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.2);border-radius:6px;padding:6px 12px;font-size:13px;color:#4ade80;font-weight:600;">Load (no swap)</div>
+          <div style="color:#4ade80;font-size:14px;">&#8594;</div>
+          <div style="background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.2);border-radius:6px;padding:6px 12px;font-size:13px;color:#4ade80;font-weight:600;">Pass / Fail</div>
+        </div>
+        <p style="font-size:14px;color:#94a3b8;line-height:1.5;">
+          The CLI sends a validation request to the registry, which writes a request file to the shared folder. The sidecar sees it, pulls the specified branch from Git, and writes the files back. The registry loads those files into a temporary database to check if they're valid &mdash; same as Load &amp; Swap but without the swap. Live data is untouched. The result (pass or fail) is returned to CI.
+        </p>
+      </div>
+
+    </div>
+
+    <div style="background:linear-gradient(135deg,rgba(251,191,36,.1),rgba(251,191,36,.05));border-left:3px solid #fbbf24;padding:14px 18px;border-radius:0 8px 8px 0;margin-top:24px;">
+      <strong style="color:#fbbf24;font-size:14px;">Key difference:</strong>
+      <span style="font-size:14px;color:#94a3b8;"> <code style="color:#818cf8;">status</code> reads from memory. <code style="color:#818cf8;">sync</code> re-reads the shared folder. <code style="color:#818cf8;">validate</code> is the only one that reaches out to Git.</span>
+    </div>
+
+  </div>
+</div>
+
+<!-- ========== SLIDE 9: READ-ONLY AWARE ========== -->
+<div class="slide" id="s9">
+  <div class="slide-num">Problem 2 &middot; Read-Only Mode</div>
+  <h2><span class="gradient">Read-Only UI Mode</span> for GitOps</h2>
+  <div style="flex:1;display:flex;flex-direction:column;gap:20px;margin-top:40px;overflow-y:auto;max-height:calc(100vh - 200px);">
+
+    <div>
+      <p style="font-size:17px;color:#94a3b8;line-height:1.6;margin-bottom:14px;">
+        GitOps storage is read-only &mdash; schemas can only be changed in Git.
+        But the web interface didn't check the storage mode, so it still showed
+        Create, Delete, and Import buttons that always failed when clicked.
+      </p>
+      <p style="font-size:16px;color:#c7d2fe;line-height:1.6;margin-bottom:14px;">
+        Now the web interface checks the storage mode &mdash; when it detects GitOps, it hides all
+        write buttons and shows a banner telling users to make changes in their Git repository.
+      </p>
+      <div style="display:flex;gap:14px;">
+        <div style="flex:1;background:rgba(239,68,68,.04);border:1px solid rgba(239,68,68,.15);border-radius:8px;padding:16px;">
+          <div style="font-size:13px;font-weight:600;color:#f87171;margin-bottom:10px;">BEFORE</div>
+          <div style="font-size:14px;font-weight:600;color:#e2e8f0;margin-bottom:8px;">Web Interface</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+            <span style="display:inline-block;padding:4px 12px;border-radius:4px;font-size:13px;font-weight:600;background:rgba(99,102,241,.15);color:#818cf8;">Create Artifact</span>
+            <span style="display:inline-block;padding:4px 12px;border-radius:4px;font-size:13px;font-weight:600;background:rgba(239,68,68,.15);color:#f87171;">Delete</span>
+            <span style="display:inline-block;padding:4px 12px;border-radius:4px;font-size:13px;font-weight:600;background:rgba(99,102,241,.15);color:#818cf8;">Import</span>
+          </div>
+          <div style="color:#f87171;font-size:13px;">Buttons visible but clicking them fails with an error</div>
+        </div>
+        <div style="flex:1;background:rgba(34,197,94,.04);border:1px solid rgba(34,197,94,.15);border-radius:8px;padding:16px;">
+          <div style="font-size:13px;font-weight:600;color:#4ade80;margin-bottom:10px;">AFTER</div>
+          <div style="background:rgba(99,102,241,.15);border-radius:6px;padding:8px 12px;margin-bottom:10px;font-size:13px;color:#a5b4fc;">
+            &#9432; This registry is in read-only mode. Changes are managed via GitOps &mdash; update your source Git repository.
+          </div>
+          <div style="font-size:14px;font-weight:600;color:#e2e8f0;margin-bottom:6px;">Web Interface</div>
+          <div style="color:#4ade80;font-size:13px;">Write buttons removed. Users can browse and search schemas.</div>
+        </div>
+      </div>
+    </div>
+
+
+  </div>
+</div>
+
+<!-- ========== SLIDE 10: SQL TO GITOPS MIGRATION ========== -->
+<div class="slide" id="s10">
+  <div class="slide-num">Problem 3 &middot; Migration</div>
+  <h2>Migrating from <span class="gradient">Database to GitOps</span></h2>
+  <div style="flex:1;display:flex;flex-direction:column;margin-top:40px;overflow-y:auto;max-height:calc(100vh - 200px);">
+
+    <p style="font-size:17px;color:#94a3b8;line-height:1.6;margin-bottom:8px;">
+      The registry already had an export feature, but it produces a database dump (internal JSON files
+      meant for backup/restore between SQL registries). GitOps storage can't read that format &mdash;
+      it needs human-readable YAML metadata and actual schema files. Teams wanting to switch would
+      have to manually recreate all their files &mdash; not practical when you have hundreds of schemas.
+    </p>
+    <p style="font-size:17px;color:#c7d2fe;line-height:1.6;margin-bottom:24px;">
+      We added a new export format (<code style="color:#818cf8;">gitops-v1</code>) to the export API.
+      Users can also select this format from the export dropdown in the registry UI.
+      It produces a ZIP file containing schemas and metadata in the exact layout that GitOps storage
+      reads &mdash; ready to unzip, commit to Git, and use immediately. No manual conversion needed.
+    </p>
+
+    <!-- 4 steps horizontal -->
+    <div style="display:flex;gap:12px;align-items:flex-start;">
+      <div style="flex:1;background:linear-gradient(135deg,rgba(99,102,241,.2),rgba(139,92,246,.15));border:1px solid rgba(99,102,241,.4);border-radius:10px;padding:16px;text-align:center;">
+        <div style="font-size:12px;font-weight:600;color:#818cf8;margin-bottom:6px;">STEP 1</div>
+        <div style="font-size:28px;margin-bottom:6px;">&#128451;</div>
+        <div style="font-size:15px;font-weight:600;color:#c7d2fe;">Export</div>
+        <div style="font-size:13px;color:#94a3b8;margin-top:6px;">Call the export API or use<br>the UI export dropdown</div>
+      </div>
+      <div style="display:flex;align-items:center;color:#818cf8;font-size:24px;padding-top:40px;">&#8594;</div>
+      <div style="flex:1;background:linear-gradient(135deg,rgba(99,102,241,.2),rgba(139,92,246,.15));border:1px solid rgba(251,191,36,.4);border-radius:10px;padding:16px;text-align:center;">
+        <div style="font-size:12px;font-weight:600;color:#fbbf24;margin-bottom:6px;">STEP 2</div>
+        <div style="font-size:28px;margin-bottom:6px;">&#128230;</div>
+        <div style="font-size:15px;font-weight:600;color:#c7d2fe;">Commit to Git</div>
+        <div style="font-size:13px;color:#94a3b8;margin-top:6px;">Unzip the exported file<br>and push to a Git repository</div>
+      </div>
+      <div style="display:flex;align-items:center;color:#818cf8;font-size:24px;padding-top:40px;">&#8594;</div>
+      <div style="flex:1;background:linear-gradient(135deg,rgba(99,102,241,.2),rgba(139,92,246,.15));border:1px solid rgba(139,92,246,.4);border-radius:10px;padding:16px;text-align:center;">
+        <div style="font-size:12px;font-weight:600;color:#a78bfa;margin-bottom:6px;">STEP 3</div>
+        <div style="font-size:28px;margin-bottom:6px;">&#128218;</div>
+        <div style="font-size:15px;font-weight:600;color:#c7d2fe;">Deploy GitOps registry</div>
+        <div style="font-size:13px;color:#94a3b8;margin-top:6px;">Point the new registry<br>at the Git repository</div>
+      </div>
+      <div style="display:flex;align-items:center;color:#818cf8;font-size:24px;padding-top:40px;">&#8594;</div>
+      <div style="flex:1;background:linear-gradient(135deg,rgba(99,102,241,.4),rgba(139,92,246,.3));border:1px solid #818cf8;box-shadow:0 0 20px rgba(99,102,241,.2);border-radius:10px;padding:16px;text-align:center;">
+        <div style="font-size:12px;font-weight:600;color:#4ade80;margin-bottom:6px;">STEP 4</div>
+        <div style="font-size:28px;margin-bottom:6px;">&#128221;</div>
+        <div style="font-size:15px;font-weight:600;color:#c7d2fe;">All changes via Git</div>
+        <div style="font-size:13px;color:#94a3b8;margin-top:6px;">From now on, all schema<br>changes go through pull requests</div>
+      </div>
+    </div>
+
+    <!-- Export design -->
+    <div style="margin-top:24px;">
+      <div style="font-size:16px;font-weight:600;color:#c7d2fe;margin-bottom:14px;">How the export works under the hood</div>
+      <div style="display:flex;gap:24px;">
+        <div style="flex:1;display:flex;flex-direction:column;gap:14px;">
+          <div>
+            <div style="font-size:14px;font-weight:600;color:#c7d2fe;">1. Streams content</div>
+            <div style="font-size:13px;color:#94a3b8;line-height:1.5;margin-top:2px;">When exporting, the registry reads schemas from the database one by one. Instead of loading all schemas into memory and then writing the ZIP, it writes each schema to the ZIP immediately as it reads it. So even with thousands of large schemas, memory stays low &mdash; only one schema in memory at a time.</div>
+          </div>
+          <div>
+            <div style="font-size:14px;font-weight:600;color:#c7d2fe;">2. Deduplicates content</div>
+            <div style="font-size:13px;color:#94a3b8;line-height:1.5;margin-top:2px;">Different artifacts can use the exact same schema. For example, two services might both use an "Address" schema. Without dedup, the ZIP would contain two copies of the same file. With dedup, it's stored once in the content/ directory and both artifacts point to it.</div>
+          </div>
+          <div>
+            <div style="font-size:14px;font-weight:600;color:#c7d2fe;">3. Preserves content IDs</div>
+            <div style="font-size:13px;color:#94a3b8;line-height:1.5;margin-top:2px;">Every schema has a numeric contentId. Kafka producers embed this ID in every message they send. After migration, if the IDs changed, all existing Kafka messages would reference IDs that no longer exist &mdash; breaking consumers. The export keeps the original IDs so Kafka clients continue working without any changes.</div>
+          </div>
+          <div>
+            <div style="font-size:14px;font-weight:600;color:#c7d2fe;">4. Handles references</div>
+            <div style="font-size:13px;color:#94a3b8;line-height:1.5;margin-top:2px;">Some schemas depend on other schemas. An Avro "Person" schema might reference an "Address" schema. The export preserves these relationships so the registry still knows which schemas depend on which after migration.</div>
+          </div>
+          <div>
+            <div style="font-size:14px;font-weight:600;color:#c7d2fe;">5. Sanitizes paths</div>
+            <div style="font-size:13px;color:#94a3b8;line-height:1.5;margin-top:2px;">File names are generated from artifact and group names. If someone named an artifact <code style="color:#818cf8;">../../etc/passwd</code>, the generated file could end up outside the intended directory. The export strips dangerous characters and path sequences to prevent this.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ========== SLIDE 10: MULTI-REPLICA - DEPLOYMENT MODES ========== -->
+<div class="slide" id="s11">
+  <div class="slide-num">Problem 4 &middot; High Availability</div>
+  <h2><span class="gradient">Running Multiple Instances</span></h2>
+  <div style="flex:1;display:flex;flex-direction:column;margin-top:40px;overflow-y:auto;max-height:calc(100vh - 200px);">
+
+    <!-- Why replicas + DB vs GitOps comparison -->
+    <p style="font-size:17px;color:#94a3b8;line-height:1.6;margin-bottom:16px;">
+      If you run only one copy of the registry and it crashes, no one can access schemas until it restarts.
+      To avoid this, you run multiple copies (replicas) &mdash; if one goes down, others keep serving.
+    </p>
+
+    <div style="display:flex;gap:20px;margin-bottom:20px;">
+      <!-- Database: simple -->
+      <div style="flex:1;background:rgba(99,102,241,.04);border:1px solid rgba(99,102,241,.15);border-radius:10px;padding:18px;">
+        <div style="font-size:16px;font-weight:600;color:#818cf8;margin-bottom:8px;">Database Storage</div>
+        <p style="font-size:14px;color:#94a3b8;line-height:1.5;margin-bottom:10px;">
+          All replicas connect to the same database, so they all see the same data.
+        </p>
+        <div style="display:flex;align-items:center;justify-content:center;gap:10px;padding:6px 0;">
+          <div style="display:flex;flex-direction:column;gap:3px;">
+            <div style="background:rgba(99,102,241,.1);border:1px solid rgba(99,102,241,.2);border-radius:4px;padding:2px 8px;font-size:9px;color:#818cf8;font-weight:600;">Replica 1</div>
+            <div style="background:rgba(99,102,241,.1);border:1px solid rgba(99,102,241,.2);border-radius:4px;padding:2px 8px;font-size:9px;color:#818cf8;font-weight:600;">Replica 2</div>
+            <div style="background:rgba(99,102,241,.1);border:1px solid rgba(99,102,241,.2);border-radius:4px;padding:2px 8px;font-size:9px;color:#818cf8;font-weight:600;">Replica 3</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:3px;">
+            <div style="color:#818cf8;font-size:11px;">&#8594;</div>
+            <div style="color:#818cf8;font-size:11px;">&#8594;</div>
+            <div style="color:#818cf8;font-size:11px;">&#8594;</div>
+          </div>
+          <div style="text-align:center;">
+            <div style="font-size:20px;">&#128451;</div>
+            <div style="font-size:9px;color:#818cf8;font-weight:600;">Same Database</div>
+          </div>
+        </div>
+      </div>
+      <!-- GitOps: challenge -->
+      <div style="flex:1;background:rgba(251,191,36,.04);border:1px solid rgba(251,191,36,.15);border-radius:10px;padding:18px;">
+        <div style="font-size:16px;font-weight:600;color:#fbbf24;margin-bottom:8px;">GitOps Storage &mdash; no shared database</div>
+        <p style="font-size:14px;color:#94a3b8;line-height:1.5;margin-bottom:10px;">
+          Each replica reads from its own local folder. There is no shared database.
+          How do all replicas get the same data? We defined two modes.
+        </p>
+        <div style="display:flex;align-items:center;justify-content:center;gap:10px;padding:6px 0;">
+          <div style="display:flex;flex-direction:column;gap:3px;">
+            <div style="background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.2);border-radius:4px;padding:2px 8px;font-size:9px;color:#fbbf24;font-weight:600;">Replica 1</div>
+            <div style="background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.2);border-radius:4px;padding:2px 8px;font-size:9px;color:#fbbf24;font-weight:600;">Replica 2</div>
+            <div style="background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.2);border-radius:4px;padding:2px 8px;font-size:9px;color:#fbbf24;font-weight:600;">Replica 3</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:3px;">
+            <div style="color:#fbbf24;font-size:11px;">&#8594;</div>
+            <div style="color:#fbbf24;font-size:11px;">&#8594;</div>
+            <div style="color:#fbbf24;font-size:11px;">&#8594;</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:3px;">
+            <div style="background:rgba(251,191,36,.06);border:1px solid rgba(251,191,36,.15);border-radius:4px;padding:2px 8px;font-size:9px;color:#fbbf24;">own folder</div>
+            <div style="background:rgba(251,191,36,.06);border:1px solid rgba(251,191,36,.15);border-radius:4px;padding:2px 8px;font-size:9px;color:#fbbf24;">own folder</div>
+            <div style="background:rgba(251,191,36,.06);border:1px solid rgba(251,191,36,.15);border-radius:4px;padding:2px 8px;font-size:9px;color:#fbbf24;">own folder</div>
+          </div>
+        </div>
+        <div style="font-size:10px;color:#fbbf24;text-align:center;margin-top:4px;">No shared state &mdash; each has its own copy</div>
+      </div>
+    </div>
+
+    <!-- Two modes -->
+    <div style="font-size:18px;font-weight:600;color:#c7d2fe;margin-bottom:12px;">GitOps: two modes to get data to replicas</div>
+    <div style="display:flex;gap:20px;margin-bottom:20px;">
+      <div style="flex:1;background:rgba(34,197,94,.04);border:1px solid rgba(34,197,94,.15);border-radius:10px;padding:18px;">
+        <div style="font-size:16px;font-weight:600;color:#4ade80;margin-bottom:6px;">Pull Mode (Multiple Replicas)</div>
+        <p style="font-size:14px;color:#94a3b8;line-height:1.5;margin-bottom:8px;">
+          Schemas live in a central Git repository (GitHub/GitLab).
+          Each replica's sidecar connects to that repository and downloads the latest files on its own.
+          Since every replica pulls from the same source, they all end up with the same data.
+        </p>
+        <div style="display:flex;align-items:center;justify-content:center;gap:10px;padding:8px 0;">
+          <div style="text-align:center;"><div style="font-size:18px;">&#128193;</div><div style="font-size:9px;color:#4ade80;font-weight:600;">Git</div></div>
+          <div style="display:flex;flex-direction:column;gap:3px;"><div style="color:#4ade80;font-size:11px;">&#8594;</div><div style="color:#4ade80;font-size:11px;">&#8594;</div><div style="color:#4ade80;font-size:11px;">&#8594;</div></div>
+          <div style="display:flex;flex-direction:column;gap:3px;">
+            <div style="background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.2);border-radius:4px;padding:2px 8px;font-size:9px;color:#4ade80;font-weight:600;">Replica 1</div>
+            <div style="background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.2);border-radius:4px;padding:2px 8px;font-size:9px;color:#4ade80;font-weight:600;">Replica 2</div>
+            <div style="background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.2);border-radius:4px;padding:2px 8px;font-size:9px;color:#4ade80;font-weight:600;">Replica 3</div>
+          </div>
+        </div>
+      </div>
+      <div style="flex:1;background:rgba(251,191,36,.04);border:1px solid rgba(251,191,36,.15);border-radius:10px;padding:18px;">
+        <div style="font-size:16px;font-weight:600;color:#fbbf24;margin-bottom:6px;">Push Mode (Single Replica Only)</div>
+        <p style="font-size:14px;color:#94a3b8;line-height:1.5;margin-bottom:8px;">
+          Less common. For teams that don't use a central Git repository &mdash; for example, when
+          CI generates schemas from code and sends them straight to the registry.
+          Unlike database storage where anyone can write via the API, the registry is still read-only
+          for users &mdash; only CI can push new data. Since the delivery only reaches one replica,
+          running multiple would leave the others empty. We made the operator block this to prevent
+          silent data loss.
+        </p>
+        <div style="display:flex;align-items:center;justify-content:center;gap:10px;padding:8px 0;">
+          <div style="text-align:center;"><div style="font-size:18px;">&#128679;</div><div style="font-size:9px;color:#fbbf24;font-weight:600;">CI</div></div>
+          <div style="color:#fbbf24;font-size:11px;">&#8594;</div>
+          <div style="background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.2);border-radius:4px;padding:2px 8px;font-size:9px;color:#fbbf24;font-weight:600;">Single Replica</div>
+        </div>
+        <div style="font-size:10px;color:#f87171;text-align:center;margin-top:4px;">Operator blocks more than 1 replica in push mode</div>
+      </div>
+    </div>
+
+
+  </div>
+</div>
+
+<!-- ========== SLIDE 11: CROSS-REPLICA PROBLEM ========== -->
+<div class="slide" id="s12">
+  <div class="slide-num">Problem 4 &middot; Validation Issue</div>
+  <h2>Dry-Run Validation <span class="gradient">Across Replicas</span></h2>
+  <div style="flex:1;display:flex;flex-direction:column;margin-top:40px;overflow-y:auto;max-height:calc(100vh - 200px);">
+
+    <p style="font-size:17px;color:#94a3b8;line-height:1.6;margin-bottom:8px;">
+      In pull mode, all replicas pull the same main branch from Git, so they all serve the same live data.
+      Dry-run validation is different &mdash; before merging a PR, CI tells the registry to pull
+      that specific branch and check if the schemas are valid. Only one replica receives this request
+      and pulls the branch. The others don't know about it.
+    </p>
+    <p style="font-size:17px;color:#94a3b8;line-height:1.6;margin-bottom:20px;">
+      Validation takes time, so it happens in two steps: CI first asks the registry to start the
+      validation, then comes back later to check the result. Each of these requests can land on a
+      different replica. If the second request reaches a replica that didn't start the validation,
+      it has no record of the task and returns an error.
+    </p>
+
+    <!-- Problem diagram -->
+    <div style="background:rgba(239,68,68,.04);border:1px solid rgba(239,68,68,.15);border-radius:10px;padding:20px;margin-bottom:20px;">
+      <div style="font-size:15px;font-weight:600;color:#f87171;margin-bottom:14px;">The Problem</div>
+      <div style="display:flex;gap:40px;justify-content:center;">
+        <div>
+          <div style="font-size:13px;color:#94a3b8;margin-bottom:8px;">Request 1: "Validate this branch"</div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <div style="text-align:center;"><div style="font-size:22px;">&#128679;</div><div style="font-size:10px;color:#94a3b8;">CI</div></div>
+            <div style="font-size:13px;color:#94a3b8;">&#8594;</div>
+            <div style="background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.2);border-radius:6px;padding:6px 14px;">
+              <div style="font-size:12px;color:#4ade80;font-weight:600;">Replica A</div>
+            </div>
+            <div style="font-size:12px;color:#4ade80;">&#10003; pulls the PR branch, starts validation, returns task ID</div>
+          </div>
+        </div>
+        <div>
+          <div style="font-size:13px;color:#94a3b8;margin-bottom:8px;">Request 2: "What's the result?"</div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <div style="text-align:center;"><div style="font-size:22px;">&#128679;</div><div style="font-size:10px;color:#94a3b8;">CI</div></div>
+            <div style="font-size:13px;color:#94a3b8;">&#8594;</div>
+            <div style="background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.2);border-radius:6px;padding:6px 14px;">
+              <div style="font-size:12px;color:#f87171;font-weight:600;">Replica B</div>
+            </div>
+            <div style="font-size:12px;color:#f87171;">&#10005; never pulled that branch, no record of this task</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="background:linear-gradient(135deg,rgba(251,191,36,.1),rgba(251,191,36,.05));border-left:3px solid #fbbf24;padding:14px 18px;border-radius:0 8px 8px 0;">
+      <strong style="color:#fbbf24;font-size:15px;">Result:</strong>
+      <span style="font-size:15px;color:#94a3b8;"> Dry-run validation was unreliable whenever more than one replica was running (pull mode). This only affects pull mode &mdash; push mode runs a single replica where both requests always reach the same one.</span>
+    </div>
+
+  </div>
+</div>
+
+<!-- ========== SLIDE 12: CROSS-REPLICA SOLUTION ========== -->
+<div class="slide" id="s13">
+  <div class="slide-num">Problem 4 &middot; Validation Solution</div>
+  <h2><span class="gradient">Self-Describing</span> Task IDs</h2>
+  <div style="flex:1;display:flex;flex-direction:column;margin-top:40px;overflow-y:auto;max-height:calc(100vh - 200px);">
+
+    <p style="font-size:17px;color:#94a3b8;line-height:1.6;margin-bottom:6px;">
+      Before this fix, the task ID was just a random string &mdash; meaningful only to the replica
+      that created it. We replaced it with a task ID that carries the entire request inside it.
+    </p>
+    <p style="font-size:17px;color:#c7d2fe;line-height:1.6;margin-bottom:20px;">
+      Now any replica can read the task ID, see what needs to be validated, verify it's authentic,
+      and run the validation itself. No shared storage, no coordination between replicas.
+    </p>
+
+    <div style="display:flex;gap:24px;">
+      <!-- Left column -->
+      <div style="flex:1;display:flex;flex-direction:column;gap:16px;">
+
+        <!-- What's inside -->
+        <div style="background:rgba(15,23,42,.6);border:1px solid rgba(99,102,241,.15);border-radius:14px;padding:20px;">
+          <div style="font-size:16px;font-weight:600;color:#c7d2fe;margin-bottom:10px;">What's inside a Task ID</div>
+          <p style="font-size:14px;color:#94a3b8;line-height:1.5;margin-bottom:12px;">
+            The ID is encoded as base64url and contains three parts:
+          </p>
+          <div style="display:flex;gap:8px;margin-bottom:12px;">
+            <div style="flex:1;background:rgba(99,102,241,.1);border-radius:8px;padding:12px;text-align:center;">
+              <div style="font-size:13px;font-weight:600;color:#818cf8;">VERSION</div>
+              <div style="font-size:12px;color:#94a3b8;margin-top:4px;">Tells the replica how to read the ID. Allows the format to evolve in future versions.</div>
+            </div>
+            <div style="flex:2;background:rgba(251,191,36,.1);border-radius:8px;padding:12px;text-align:center;">
+              <div style="font-size:13px;font-weight:600;color:#fbbf24;">PAYLOAD</div>
+              <div style="font-size:12px;color:#94a3b8;margin-top:4px;">The actual request: which repo, which branch, what type of validation, and when it was created.</div>
+            </div>
+            <div style="flex:1;background:rgba(34,197,94,.1);border-radius:8px;padding:12px;text-align:center;">
+              <div style="font-size:13px;font-weight:600;color:#4ade80;">HMAC</div>
+              <div style="font-size:12px;color:#94a3b8;margin-top:4px;">A cryptographic signature. Proves the ID was created by a trusted replica, not forged.</div>
+            </div>
+          </div>
+          <div style="font-family:monospace;font-size:12px;background:rgba(15,23,42,.5);border-radius:6px;padding:10px;text-align:center;color:#c7d2fe;margin-bottom:10px;">
+            task_id = base64url(<span style="color:#818cf8;">version</span> | <span style="color:#fbbf24;">json_payload</span> | <span style="color:#4ade80;">hmac_signature</span>)
+          </div>
+          <div style="font-size:12px;color:#94a3b8;margin-bottom:6px;">Example — what a task ID looks like:</div>
+          <div style="font-family:monospace;font-size:10px;background:rgba(15,23,42,.5);border-radius:6px;padding:8px;color:#64748b;word-break:break-all;">
+            AXsidHlwZSI6InB1bGwiLCJyZXBvSWQiOiJkZWZh<br>dWx0IiwicmVmIjoicmVmcy9wdWxsLzEyMy9oZWFk<br>IiwiY3JlYXRlZEF0IjoxNzYwNjIwODAw...
+          </div>
+          <div style="font-size:12px;color:#94a3b8;margin-top:6px;">Decodes to:</div>
+          <div style="font-family:monospace;font-size:11px;background:rgba(15,23,42,.5);border-radius:6px;padding:8px;color:#c7d2fe;margin-top:4px;">
+            { "<span style="color:#fbbf24;">type</span>": "pull",<br>
+            &nbsp;&nbsp;"<span style="color:#fbbf24;">repoId</span>": "default",<br>
+            &nbsp;&nbsp;"<span style="color:#fbbf24;">ref</span>": "refs/pull/123/head",<br>
+            &nbsp;&nbsp;"<span style="color:#fbbf24;">createdAt</span>": 1760620800 }
+          </div>
+        </div>
+
+        <!-- Security -->
+        <div>
+          <div style="font-size:16px;font-weight:600;color:#c7d2fe;margin-bottom:8px;">Security</div>
+          <ul style="list-style:none;font-size:14px;color:#94a3b8;line-height:1.8;">
+            <li>&#8226; <strong style="color:#c7d2fe;">HMAC signing</strong> &mdash; all replicas share a secret key. A replica only accepts an ID if the signature matches, preventing anyone from forging a task ID.</li>
+            <li>&#8226; <strong style="color:#c7d2fe;">Path traversal protection</strong> &mdash; task IDs are validated to ensure malformed IDs can't trick the system into accessing files outside the intended directory.</li>
+            <li>&#8226; <strong style="color:#c7d2fe;">TTL expiry</strong> &mdash; task IDs have a time limit. Old IDs are automatically rejected so they can't be replayed.</li>
+          </ul>
+        </div>
+
+      </div>
+
+      <!-- Right column -->
+      <div style="flex:1;display:flex;flex-direction:column;gap:16px;">
+
+        <!-- How it works step by step -->
+        <div style="background:rgba(34,197,94,.04);border:1px solid rgba(34,197,94,.15);border-radius:10px;padding:20px;">
+          <div style="font-size:16px;font-weight:600;color:#4ade80;margin-bottom:14px;">How it works now</div>
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div style="display:flex;align-items:flex-start;gap:10px;">
+              <div style="background:rgba(99,102,241,.15);border-radius:6px;padding:6px 10px;font-size:14px;color:#c7d2fe;font-weight:600;flex-shrink:0;">1</div>
+              <div style="font-size:14px;color:#94a3b8;line-height:1.5;">CI sends "validate branch X."<br>Replica A receives it, pulls the branch, encodes the request into a task ID, and returns it to CI.</div>
+            </div>
+            <div style="display:flex;align-items:flex-start;gap:10px;">
+              <div style="background:rgba(251,191,36,.15);border-radius:6px;padding:6px 10px;font-size:14px;color:#fbbf24;font-weight:600;flex-shrink:0;">2</div>
+              <div style="font-size:14px;color:#94a3b8;line-height:1.5;">CI polls for the result using that task ID.<br>This time, the request reaches Replica B, which has never seen this task.</div>
+            </div>
+            <div style="display:flex;align-items:flex-start;gap:10px;">
+              <div style="background:rgba(34,197,94,.15);border-radius:6px;padding:6px 10px;font-size:14px;color:#4ade80;font-weight:600;flex-shrink:0;">3</div>
+              <div style="font-size:14px;color:#94a3b8;line-height:1.5;">Replica B decodes the task ID, verifies the signature, and queues the validation. Since it hasn't finished yet, it responds with "pending." CI keeps polling every 2 seconds until a replica reports the final result (pass or fail).</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tradeoff & sticky routing -->
+        <div>
+          <div style="font-size:15px;font-weight:600;color:#c7d2fe;margin-bottom:8px;">Tradeoff: repeated work</div>
+          <p style="font-size:14px;color:#94a3b8;line-height:1.6;margin-bottom:8px;">
+            CI polls multiple times for the result. Without sticky routing, each poll may hit a different
+            replica. Each new replica decodes the ID, doesn't find the task locally, and starts the
+            validation again &mdash; so multiple replicas may end up doing the same work.
+          </p>
+          <p style="font-size:14px;color:#c7d2fe;line-height:1.6;">
+            <strong>Sticky routing</strong> solves this &mdash; it makes sure all of CI's polls reach the
+            same replica. That replica finishes the validation and returns the result. Without sticky
+            routing, the answer is still correct, just with some repeated effort across replicas.
+          </p>
+        </div>
+
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ========== SLIDE 13: TRADEOFFS & STICKY ROUTING ========== -->
+<div class="slide" id="s14">
+  <div class="slide-num">Problem 4 &middot; Validation Tradeoffs</div>
+  <h2>Repeated Work &amp; <span class="gradient">Sticky Routing</span></h2>
+  <div style="flex:1;display:flex;flex-direction:column;margin-top:40px;overflow-y:auto;max-height:calc(100vh - 200px);">
+
+    <p style="font-size:17px;color:#94a3b8;line-height:1.6;margin-bottom:20px;">
+      Self-describing task IDs solve the cross-replica problem, but introduce a tradeoff:
+      without sticky routing, multiple replicas may do the same validation work.
+    </p>
+
+    <!-- Two diagrams side by side -->
+    <div style="display:flex;gap:20px;margin-bottom:24px;">
+      <!-- Without sticky routing -->
+      <div style="flex:1;background:rgba(239,68,68,.04);border:1px solid rgba(239,68,68,.15);border-radius:10px;padding:18px;">
+        <div style="font-size:15px;font-weight:600;color:#f87171;margin-bottom:12px;">Without Sticky Routing</div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <div style="font-size:12px;color:#94a3b8;min-width:50px;">Poll 1:</div>
+            <div style="font-size:12px;color:#94a3b8;">CI &#8594;</div>
+            <div style="background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.2);border-radius:4px;padding:3px 10px;font-size:11px;color:#fbbf24;font-weight:600;">Replica A</div>
+            <div style="font-size:11px;color:#fbbf24;">starts validation</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <div style="font-size:12px;color:#94a3b8;min-width:50px;">Poll 2:</div>
+            <div style="font-size:12px;color:#94a3b8;">CI &#8594;</div>
+            <div style="background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.2);border-radius:4px;padding:3px 10px;font-size:11px;color:#fbbf24;font-weight:600;">Replica B</div>
+            <div style="font-size:11px;color:#fbbf24;">starts validation again</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <div style="font-size:12px;color:#94a3b8;min-width:50px;">Poll 3:</div>
+            <div style="font-size:12px;color:#94a3b8;">CI &#8594;</div>
+            <div style="background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.2);border-radius:4px;padding:3px 10px;font-size:11px;color:#fbbf24;font-weight:600;">Replica C</div>
+            <div style="font-size:11px;color:#fbbf24;">starts validation again</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <div style="font-size:12px;color:#94a3b8;min-width:50px;">Poll 4:</div>
+            <div style="font-size:12px;color:#94a3b8;">CI &#8594;</div>
+            <div style="background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.2);border-radius:4px;padding:3px 10px;font-size:11px;color:#4ade80;font-weight:600;">Replica A</div>
+            <div style="font-size:11px;color:#4ade80;">&#10003; done, returns result</div>
+          </div>
+        </div>
+        <div style="font-size:12px;color:#f87171;margin-top:10px;">3 replicas ran the same validation &mdash; correct but wasteful</div>
+      </div>
+
+      <!-- With sticky routing -->
+      <div style="flex:1;background:rgba(34,197,94,.04);border:1px solid rgba(34,197,94,.15);border-radius:10px;padding:18px;">
+        <div style="font-size:15px;font-weight:600;color:#4ade80;margin-bottom:12px;">With Sticky Routing</div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <div style="font-size:12px;color:#94a3b8;min-width:50px;">Poll 1:</div>
+            <div style="font-size:12px;color:#94a3b8;">CI &#8594;</div>
+            <div style="background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.2);border-radius:4px;padding:3px 10px;font-size:11px;color:#4ade80;font-weight:600;">Replica A</div>
+            <div style="font-size:11px;color:#fbbf24;">starts validation</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <div style="font-size:12px;color:#94a3b8;min-width:50px;">Poll 2:</div>
+            <div style="font-size:12px;color:#94a3b8;">CI &#8594;</div>
+            <div style="background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.2);border-radius:4px;padding:3px 10px;font-size:11px;color:#4ade80;font-weight:600;">Replica A</div>
+            <div style="font-size:11px;color:#94a3b8;">still in progress</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <div style="font-size:12px;color:#94a3b8;min-width:50px;">Poll 3:</div>
+            <div style="font-size:12px;color:#94a3b8;">CI &#8594;</div>
+            <div style="background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.2);border-radius:4px;padding:3px 10px;font-size:11px;color:#4ade80;font-weight:600;">Replica A</div>
+            <div style="font-size:11px;color:#4ade80;">&#10003; done, returns result</div>
+          </div>
+        </div>
+        <div style="font-size:12px;color:#4ade80;margin-top:10px;">Only 1 replica does the work &mdash; no waste</div>
+      </div>
+    </div>
+
+    <!-- How sticky routing works -->
+    <div style="font-size:18px;font-weight:600;color:#c7d2fe;margin-bottom:12px;">How Sticky Routing Works</div>
+    <p style="font-size:15px;color:#94a3b8;line-height:1.6;margin-bottom:12px;">
+      Sticky routing (also called session affinity) is a standard networking concept &mdash;
+      it means routing all requests from the same client to the same server.
+      Normally, a Kubernetes Service picks a random replica for each request.
+      Sticky routing overrides this so the same client always reaches the same replica.
+      It's built into Kubernetes, OpenShift, and nginx &mdash; we documented how to enable it.
+      Two common approaches:
+    </p>
+    <div style="display:flex;gap:16px;margin-bottom:20px;">
+      <div style="flex:1;background:rgba(30,41,59,.8);border:1px solid rgba(99,102,241,.2);border-radius:8px;padding:14px;">
+        <div style="font-size:14px;font-weight:600;color:#c7d2fe;margin-bottom:6px;">By client IP address</div>
+        <p style="font-size:13px;color:#94a3b8;line-height:1.5;">
+          The Service remembers which replica each client IP was sent to and keeps routing there.
+          Works for in-cluster clients (CI runners on the same cluster).
+          May not work for hosted CI runners whose IP changes between requests.
+        </p>
+      </div>
+      <div style="flex:1;background:rgba(30,41,59,.8);border:1px solid rgba(99,102,241,.2);border-radius:8px;padding:14px;">
+        <div style="font-size:14px;font-weight:600;color:#c7d2fe;margin-bottom:6px;">By cookie</div>
+        <p style="font-size:13px;color:#94a3b8;line-height:1.5;">
+          On the first request, the proxy sends back a cookie identifying which replica handled it.
+          The client sends the cookie on the next request, so the proxy routes it to the same replica.
+          OpenShift Routes do this by default. The CLI keeps cookies across requests to support this.
+        </p>
+      </div>
+    </div>
+
+    <p style="font-size:14px;color:#94a3b8;line-height:1.5;margin-bottom:20px;">
+      <strong style="color:#c7d2fe;">Note:</strong> OpenShift has sticky routing enabled by default. On plain Kubernetes and nginx, the user needs to enable it. We chose not to force it because if one client sends most of the traffic, it could overload one replica while others sit idle.
+    </p>
+
+    <!-- Why self-describing IDs -->
+    <div style="font-size:18px;font-weight:600;color:#c7d2fe;margin-bottom:12px;">Why we chose this design</div>
+    <p style="font-size:15px;color:#94a3b8;line-height:1.6;margin-bottom:12px;">
+      We considered several alternatives before choosing self-describing task IDs:
+    </p>
+    <div style="display:flex;gap:12px;">
+      <div style="flex:1;background:rgba(239,68,68,.04);border:1px solid rgba(239,68,68,.15);border-radius:8px;padding:14px;">
+        <div style="font-size:13px;font-weight:600;color:#f87171;margin-bottom:4px;">Shared storage for tasks</div>
+        <div style="font-size:12px;color:#94a3b8;line-height:1.5;">Needs a special volume type (ReadWriteMany) that not all clusters support. Adds complexity.</div>
+      </div>
+      <div style="flex:1;background:rgba(239,68,68,.04);border:1px solid rgba(239,68,68,.15);border-radius:8px;padding:14px;">
+        <div style="font-size:13px;font-weight:600;color:#f87171;margin-bottom:4px;">Forward to the owning replica</div>
+        <div style="font-size:12px;color:#94a3b8;line-height:1.5;">Requires network policies, TLS forwarding, and the task is lost if that replica goes down.</div>
+      </div>
+      <div style="flex:1;background:rgba(239,68,68,.04);border:1px solid rgba(239,68,68,.15);border-radius:8px;padding:14px;">
+        <div style="font-size:13px;font-weight:600;color:#f87171;margin-bottom:4px;">Wait for result in one request</div>
+        <div style="font-size:12px;color:#94a3b8;line-height:1.5;">Proxies have timeout limits (30s on OpenShift). Validation can take longer, killing the connection.</div>
+      </div>
+      <div style="flex:1;background:rgba(34,197,94,.04);border:1px solid rgba(34,197,94,.15);border-radius:8px;padding:14px;">
+        <div style="font-size:13px;font-weight:600;color:#4ade80;margin-bottom:4px;">Self-describing IDs (chosen)</div>
+        <div style="font-size:12px;color:#94a3b8;line-height:1.5;">No shared infrastructure needed. Any replica can answer. Some repeated work, minimized by sticky routing.</div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ========== SLIDE 14: TEST COVERAGE ========== -->
+<div class="slide" id="s15">
+  <div class="slide-num">Problem 5 &middot; Confidence</div>
+  <h2>How We <span class="gradient">Test GitOps</span></h2>
+  <div style="flex:1;display:flex;flex-direction:column;margin-top:40px;overflow-y:auto;max-height:calc(100vh - 200px);">
+
+    <p style="font-size:17px;color:#94a3b8;line-height:1.6;margin-bottom:20px;">
+      A supported feature needs thorough testing. We test GitOps at three levels &mdash;
+      from testing individual features and logic (including multi-replica scenarios) in isolation,
+      to running the full system on a local cluster,
+      to deploying on a real OpenShift cluster using the operator the way customers do.
+    </p>
+
+    <!-- Three levels -->
+    <div style="display:flex;gap:16px;margin-bottom:20px;">
+      <div style="flex:1;background:rgba(99,102,241,.04);border:1px solid rgba(99,102,241,.15);border-radius:10px;padding:18px;">
+        <div style="font-size:16px;font-weight:600;color:#818cf8;margin-bottom:8px;">Level 1: Unit &amp; App Tests</div>
+        <div style="font-size:14px;font-weight:600;color:#c7d2fe;margin-bottom:4px;">What it is:</div>
+        <p style="font-size:13px;color:#94a3b8;line-height:1.5;margin-bottom:8px;">
+          Two types: <strong style="color:#c7d2fe;">unit tests</strong> that test a single class in isolation
+          (e.g., task ID encoding, ZIP writer), and <strong style="color:#c7d2fe;">app tests</strong> that
+          boot the full application with a temporary folder of test files instead of a real Git server.
+        </p>
+        <div style="font-size:14px;font-weight:600;color:#c7d2fe;margin-bottom:4px;">What it catches:</div>
+        <p style="font-size:13px;color:#94a3b8;line-height:1.5;margin-bottom:8px;">
+          Bugs in individual features &mdash; parsing, validation, format versions, export, task IDs.
+          Multi-replica logic (task ID encoding, HMAC verification) is also tested here by simulating
+          what happens when a replica receives an unknown task.
+        </p>
+        <div style="font-size:14px;font-weight:600;color:#c7d2fe;margin-bottom:4px;">When it runs:</div>
+        <p style="font-size:13px;color:#94a3b8;line-height:1.5;">
+          During the normal build. Takes seconds. No Git server, no sidecar, no Kubernetes needed.
+        </p>
+      </div>
+      <div style="flex:1;background:rgba(251,191,36,.04);border:1px solid rgba(251,191,36,.15);border-radius:10px;padding:18px;">
+        <div style="font-size:16px;font-weight:600;color:#fbbf24;margin-bottom:8px;">Level 2: Integration Tests</div>
+        <div style="font-size:14px;font-weight:600;color:#c7d2fe;margin-bottom:4px;">What it is:</div>
+        <p style="font-size:13px;color:#94a3b8;line-height:1.5;margin-bottom:8px;">
+          Deploy a single GitOps registry on a local Kubernetes cluster in CI &mdash; the registry,
+          sidecar, and Git repository running together. No operator &mdash; resources applied directly
+          via K8s manifests. Tests call the API and verify the results.
+        </p>
+        <div style="font-size:14px;font-weight:600;color:#c7d2fe;margin-bottom:4px;">What it catches:</div>
+        <p style="font-size:13px;color:#94a3b8;line-height:1.5;margin-bottom:8px;">
+          Proves the code works end-to-end &mdash; sidecar pulling from Git, registry loading data,
+          API returning correct results. Catches problems that only appear when components interact.
+        </p>
+        <div style="font-size:14px;font-weight:600;color:#c7d2fe;margin-bottom:4px;">When it runs:</div>
+        <p style="font-size:13px;color:#94a3b8;line-height:1.5;">
+          In GitHub Actions on every pull request. Takes minutes. If tests fail, the PR can't be merged.
+        </p>
+      </div>
+      <div style="flex:1;background:rgba(34,197,94,.04);border:1px solid rgba(34,197,94,.15);border-radius:10px;padding:18px;">
+        <div style="font-size:16px;font-weight:600;color:#4ade80;margin-bottom:8px;">Level 3: System Tests</div>
+        <div style="font-size:14px;font-weight:600;color:#c7d2fe;margin-bottom:4px;">What it is:</div>
+        <p style="font-size:13px;color:#94a3b8;line-height:1.5;margin-bottom:8px;">
+          Deploy GitOps on a real OpenShift cluster using the operator &mdash; the same way a
+          customer would install it. The operator creates the pod, sidecar, and volumes.
+          Real networking, real storage, real service routing.
+        </p>
+        <div style="font-size:14px;font-weight:600;color:#c7d2fe;margin-bottom:4px;">What it catches:</div>
+        <p style="font-size:13px;color:#94a3b8;line-height:1.5;margin-bottom:8px;">
+          Proves it works in the real deployment environment &mdash; operator behavior, volume
+          mounting, networking between pods. Things that only show up on a real cluster.
+        </p>
+        <div style="font-size:14px;font-weight:600;color:#c7d2fe;margin-bottom:4px;">When it runs:</div>
+        <p style="font-size:13px;color:#94a3b8;line-height:1.5;">
+          In the downstream QE pipeline before a release. We created a GitOps deployment
+          profile so the QE team can include GitOps in their release testing.
+        </p>
+      </div>
+    </div>
+
+
+  </div>
+</div>
+
+<!-- ========== SLIDE 15: THANK YOU ========== -->
+<div class="slide" id="s16">
+  <div style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;">
+    <h1 style="font-size:50px;"><span class="gradient">Thank You</span></h1>
+    <p class="sub" style="max-width:500px;margin-top:14px;">Questions?</p>
+  </div>
+</div>
+
+<!-- REMOVED SLIDES BELOW -->
+<div style="display:none;">
+<div class="slide" id="sX">
+  <div class="slide-num">Problem 6 &middot; Security</div>
+  <h2><span class="gradient">Path Traversal</span> &amp; Safety Gate</h2>
+  <div style="flex:1;display:flex;flex-direction:column;margin-top:40px;overflow-y:auto;max-height:calc(100vh - 200px);">
+
+    <div style="display:flex;gap:24px;">
+      <!-- Issue 1: Path Traversal -->
+      <div style="flex:1;">
+        <div style="font-size:20px;font-weight:600;color:#c7d2fe;margin-bottom:10px;">1. Path Traversal in Validation</div>
+        <p style="font-size:15px;color:#94a3b8;line-height:1.6;margin-bottom:8px;">
+          During dry-run validation, the registry reads a file path from the sidecar's status file.
+          This path was used directly without checking if it stays within the expected directory.
+          A malicious or malformed path like <code style="color:#818cf8;">../../../../etc</code> could make
+          the registry access files it shouldn't.
+        </p>
+        <p style="font-size:15px;color:#c7d2fe;line-height:1.6;margin-bottom:14px;">
+          Now the registry normalizes the path and verifies it stays within the task directory.
+          If it escapes, the request is rejected.
+        </p>
+        <div style="display:flex;gap:10px;">
+          <div style="flex:1;background:rgba(239,68,68,.04);border:1px solid rgba(239,68,68,.15);border-radius:8px;padding:14px;text-align:center;">
+            <div style="font-size:12px;font-weight:600;color:#f87171;margin-bottom:6px;">BEFORE</div>
+            <div style="font-size:14px;color:#f87171;">Path used directly</div>
+            <div style="font-size:12px;color:#94a3b8;margin-top:4px;">Could escape the directory</div>
+          </div>
+          <div style="flex:1;background:rgba(34,197,94,.04);border:1px solid rgba(34,197,94,.15);border-radius:8px;padding:14px;text-align:center;">
+            <div style="font-size:12px;font-weight:600;color:#4ade80;margin-bottom:6px;">AFTER</div>
+            <div style="font-size:14px;color:#4ade80;">Path validated first</div>
+            <div style="font-size:12px;color:#94a3b8;margin-top:4px;">Escapes rejected</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Issue 2: Safety Gate -->
+      <div style="flex:1;">
+        <div style="font-size:20px;font-weight:600;color:#c7d2fe;margin-bottom:10px;">2. Experimental Features Gate</div>
+        <p style="font-size:15px;color:#94a3b8;line-height:1.6;margin-bottom:8px;">
+          Experimental features like GitOps were supposed to be blocked unless a special flag was
+          enabled. But the code that enforced this check was never actually executed at startup &mdash;
+          the safety gate existed in the code but never ran.
+        </p>
+        <p style="font-size:15px;color:#c7d2fe;line-height:1.6;margin-bottom:14px;">
+          Now the check runs at startup before anything else. If experimental features are used
+          without the flag, the application refuses to start and tells you why.
+        </p>
+        <div style="display:flex;gap:10px;">
+          <div style="flex:1;background:rgba(239,68,68,.04);border:1px solid rgba(239,68,68,.15);border-radius:8px;padding:14px;text-align:center;">
+            <div style="font-size:12px;font-weight:600;color:#f87171;margin-bottom:6px;">BEFORE</div>
+            <div style="font-size:14px;color:#f87171;">Gate never ran</div>
+            <div style="font-size:12px;color:#94a3b8;margin-top:4px;">Experimental features worked<br>without the flag</div>
+          </div>
+          <div style="flex:1;background:rgba(34,197,94,.04);border:1px solid rgba(34,197,94,.15);border-radius:8px;padding:14px;text-align:center;">
+            <div style="font-size:12px;font-weight:600;color:#4ade80;margin-bottom:6px;">AFTER</div>
+            <div style="font-size:14px;color:#4ade80;">Gate runs at startup</div>
+            <div style="font-size:12px;color:#94a3b8;margin-top:4px;">Blocks experimental features<br>if flag is not enabled</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ========== SLIDE 13: BETTER ERRORS ========== -->
+<div class="slide" id="s16">
+  <div class="slide-num">Problem 7 &middot; Developer Experience</div>
+  <h2><span class="gradient">Better Errors</span> &amp; Less Boilerplate</h2>
+  <div style="display:flex;gap:36px;flex:1;margin-top:24px;">
+    <div style="flex:1;">
+      <div style="background:rgba(239,68,68,.06);border:1px solid rgba(239,68,68,.2);border-left:4px solid #f87171;border-radius:0 10px 10px 0;padding:16px 20px;margin-bottom:12px;">
+        <div style="font-size:14px;font-weight:600;color:#f87171;margin-bottom:4px;">Wrong repo ID &rarr; generic error</div>
+        <p style="font-size:14px;color:#94a3b8;line-height:1.5;">CI sent a dry-run with a typo in the repo ID. No indication what went wrong or what the valid IDs were.</p>
+      </div>
+      <div style="background:rgba(239,68,68,.06);border:1px solid rgba(239,68,68,.2);border-left:4px solid #f87171;border-radius:0 10px 10px 0;padding:16px 20px;margin-bottom:12px;">
+        <div style="font-size:14px;font-weight:600;color:#f87171;margin-bottom:4px;">Manual artifact type &rarr; boilerplate</div>
+        <p style="font-size:14px;color:#94a3b8;line-height:1.5;">Every artifact had to declare <code style="color:#818cf8;">artifactType: AVRO</code> even when the file was <code style="color:#818cf8;">user.avsc</code> which already says "Avro".</p>
+      </div>
+      <div style="background:rgba(239,68,68,.06);border:1px solid rgba(239,68,68,.2);border-left:4px solid #f87171;border-radius:0 10px 10px 0;padding:16px 20px;margin-bottom:12px;">
+        <div style="font-size:14px;font-weight:600;color:#f87171;margin-bottom:4px;">Old config names &rarr; silent failure</div>
+        <p style="font-size:14px;color:#94a3b8;line-height:1.5;">Upgrading from 3.2 with old property names &mdash; silently ignored, registry never became ready, no explanation.</p>
+      </div>
+      <div style="background:rgba(34,197,94,.06);border:1px solid rgba(34,197,94,.2);border-left:4px solid #4ade80;border-radius:0 10px 10px 0;padding:16px 20px;">
+        <div style="font-size:14px;font-weight:600;color:#4ade80;margin-bottom:4px;">Solutions</div>
+        <ul style="list-style:none;font-size:14px;color:#94a3b8;line-height:1.8;">
+          <li>&#8226; Return HTTP 400 listing available repository IDs</li>
+          <li>&#8226; Auto-detect type from file extension (.avsc &rarr; Avro, .proto &rarr; Protobuf)</li>
+          <li>&#8226; Fail startup with message naming the old property and its replacement</li>
+        </ul>
+      </div>
+    </div>
+    <div style="flex:1;">
+      <div style="font-family:monospace;font-size:13px;background:rgba(15,23,42,.7);border:1px solid rgba(99,102,241,.15);border-radius:10px;padding:20px;line-height:1.8;color:#c7d2fe;">
+        <span style="color:#64748b;">// Repo ID mismatch &mdash; clear error</span><br>
+        <span style="color:#f87171;">400</span>: "Repository '<span style="color:#fbbf24;">schemas</span>' not found.<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Available: [<span style="color:#4ade80;">main, payments</span>]"<br><br>
+
+        <span style="color:#64748b;">// Auto-detect artifact type</span><br>
+        <span style="color:#94a3b8;"># Before:</span><br>
+        artifactType: AVRO<br>
+        contentFile: user.avsc<br><br>
+        <span style="color:#94a3b8;"># After:</span><br>
+        contentFile: user.avsc<br>
+        <span style="color:#4ade80;"># type inferred from .avsc</span><br><br>
+
+        <span style="color:#64748b;">// Old config property &mdash; fail fast</span><br>
+        <span style="color:#f87171;">ERROR</span>: "apicurio.gitops.id"<br>
+        &nbsp;&nbsp;removed in 3.3.0. Use<br>
+        &nbsp;&nbsp;"<span style="color:#4ade80;">apicurio.polling-storage.id</span>"<br>
+        &nbsp;&nbsp;instead.
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ========== SLIDE 14: SILENT FAILURES ========== -->
+<div class="slide" id="s17">
+  <div class="slide-num">Problem 8 &middot; Observability</div>
+  <h2><span class="gradient">Silent Failures</span> Made Visible</h2>
+  <div style="display:flex;gap:36px;flex:1;margin-top:24px;">
+    <div style="flex:1;">
+      <div style="background:rgba(239,68,68,.06);border:1px solid rgba(239,68,68,.2);border-left:4px solid #f87171;border-radius:0 10px 10px 0;padding:18px 22px;margin-bottom:14px;">
+        <div style="font-size:14px;font-weight:600;color:#f87171;margin-bottom:6px;">Problem 1: Invisible Poll Failures</div>
+        <p style="font-size:15px;color:#94a3b8;line-height:1.6;">When git fetch failed (unreachable remote, expired credentials), the error was logged but <code style="color:#818cf8;">syncState</code> stayed <code style="color:#818cf8;">IDLE</code>. A repo unreachable for days looked identical to one that just synced.</p>
+      </div>
+      <div style="background:rgba(239,68,68,.06);border:1px solid rgba(239,68,68,.2);border-left:4px solid #f87171;border-radius:0 10px 10px 0;padding:18px 22px;margin-bottom:14px;">
+        <div style="font-size:14px;font-weight:600;color:#f87171;margin-bottom:6px;">Problem 2: Disappearing Artifacts</div>
+        <p style="font-size:15px;color:#94a3b8;line-height:1.6;">A YAML file with a parse error was silently skipped. A single typo could make an entire artifact disappear from the registry. Status showed no errors. Dry-run reported success.</p>
+      </div>
+      <div style="background:rgba(34,197,94,.06);border:1px solid rgba(34,197,94,.2);border-left:4px solid #4ade80;border-radius:0 10px 10px 0;padding:18px 22px;">
+        <div style="font-size:14px;font-weight:600;color:#4ade80;margin-bottom:6px;">The Solutions</div>
+        <ul style="list-style:none;font-size:15px;color:#94a3b8;line-height:1.8;">
+          <li>&#8226; Poll failures now set <code style="color:#818cf8;">syncState = ERROR</code> with the error message</li>
+          <li>&#8226; Parse errors now fail the entire load &mdash; error names the specific file</li>
+          <li>&#8226; Registry keeps its last good data until the problem is fixed</li>
+        </ul>
+      </div>
+    </div>
+    <div style="flex:1;display:flex;flex-direction:column;gap:16px;">
+      <div style="background:rgba(15,23,42,.6);border:1px solid rgba(99,102,241,.15);border-radius:14px;padding:20px;">
+        <div style="font-size:11px;font-weight:600;color:#64748b;margin-bottom:8px;text-align:center;">SYNC STATUS API RESPONSE</div>
+        <div style="display:flex;gap:12px;">
+          <div style="flex:1;font-family:monospace;font-size:11px;line-height:1.6;background:rgba(239,68,68,.04);border:1px solid rgba(239,68,68,.15);border-radius:6px;padding:10px;">
+            <div style="color:#f87171;font-weight:600;font-size:10px;margin-bottom:4px;">BEFORE</div>
+            <span style="color:#c7d2fe;">{</span><br>
+            &nbsp;&nbsp;<span style="color:#94a3b8;">"syncState":</span> <span style="color:#f87171;">"IDLE"</span>,<br>
+            &nbsp;&nbsp;<span style="color:#94a3b8;">"errors":</span> <span style="color:#c7d2fe;">[]</span><br>
+            <span style="color:#c7d2fe;">}</span><br>
+            <span style="color:#f87171;font-size:9px;">// Git down 3 days</span><br>
+            <span style="color:#f87171;font-size:9px;">// Looks fine!</span>
+          </div>
+          <div style="flex:1;font-family:monospace;font-size:11px;line-height:1.6;background:rgba(34,197,94,.04);border:1px solid rgba(34,197,94,.15);border-radius:6px;padding:10px;">
+            <div style="color:#4ade80;font-weight:600;font-size:10px;margin-bottom:4px;">AFTER</div>
+            <span style="color:#c7d2fe;">{</span><br>
+            &nbsp;&nbsp;<span style="color:#94a3b8;">"syncState":</span> <span style="color:#f87171;">"ERROR"</span>,<br>
+            &nbsp;&nbsp;<span style="color:#94a3b8;">"errors":</span> [<br>
+            &nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#fbbf24;">"Connection<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;refused"</span><br>
+            &nbsp;&nbsp;]<br>
+            <span style="color:#c7d2fe;">}</span><br>
+            <span style="color:#4ade80;font-size:9px;">// CI sees ERROR</span>
+          </div>
+        </div>
+      </div>
+      <div style="background:rgba(15,23,42,.6);border:1px solid rgba(99,102,241,.15);border-radius:14px;padding:20px;">
+        <div style="font-size:11px;font-weight:600;color:#64748b;margin-bottom:8px;text-align:center;">PARSE ERROR HANDLING</div>
+        <div style="display:flex;gap:12px;">
+          <div style="flex:1;text-align:center;background:rgba(239,68,68,.04);border:1px solid rgba(239,68,68,.15);border-radius:6px;padding:10px;">
+            <div style="color:#f87171;font-weight:600;font-size:10px;margin-bottom:6px;">BEFORE</div>
+            <div style="font-size:12px;color:#94a3b8;">Typo in YAML</div>
+            <div style="color:#f87171;font-size:16px;margin:4px 0;">&#9660;</div>
+            <div style="font-size:12px;color:#94a3b8;">Silently skipped</div>
+            <div style="color:#f87171;font-size:16px;margin:4px 0;">&#9660;</div>
+            <div style="font-size:12px;color:#f87171;">Artifact vanishes</div>
+          </div>
+          <div style="flex:1;text-align:center;background:rgba(34,197,94,.04);border:1px solid rgba(34,197,94,.15);border-radius:6px;padding:10px;">
+            <div style="color:#4ade80;font-weight:600;font-size:10px;margin-bottom:6px;">AFTER</div>
+            <div style="font-size:12px;color:#94a3b8;">Typo in YAML</div>
+            <div style="color:#4ade80;font-size:16px;margin:4px 0;">&#9660;</div>
+            <div style="font-size:12px;color:#94a3b8;">Error recorded</div>
+            <div style="color:#4ade80;font-size:16px;margin:4px 0;">&#9660;</div>
+            <div style="font-size:12px;color:#4ade80;">Load fails, keeps old data</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ========== SLIDE 15: DATA FORMAT v0 → v1 ========== -->
+<div class="slide" id="s18">
+  <div class="slide-num">Problem 9 &middot; Stability</div>
+  <h2>Data Format: <span class="gradient">v0 to v1</span></h2>
+  <div style="display:flex;gap:36px;flex:1;margin-top:24px;">
+    <div style="flex:1;">
+      <div style="background:rgba(239,68,68,.06);border:1px solid rgba(239,68,68,.2);border-left:4px solid #f87171;border-radius:0 10px 10px 0;padding:18px 22px;margin-bottom:16px;">
+        <div style="font-size:14px;font-weight:600;color:#f87171;margin-bottom:6px;">The Problem</div>
+        <p style="font-size:16px;color:#94a3b8;line-height:1.6;">A production-supported feature can't ship a data format called "v0" &mdash; it signals instability. And once format names become part of the compatibility policy, they can't be renamed without breaking users.</p>
+      </div>
+      <div style="background:rgba(34,197,94,.06);border:1px solid rgba(34,197,94,.2);border-left:4px solid #4ade80;border-radius:0 10px 10px 0;padding:18px 22px;margin-bottom:16px;">
+        <div style="font-size:14px;font-weight:600;color:#4ade80;margin-bottom:6px;">The Solution</div>
+        <ul style="list-style:none;font-size:15px;color:#94a3b8;line-height:1.8;">
+          <li>&#8226; Built a formal versioning system with lifecycle states</li>
+          <li>&#8226; V0 marked <strong style="color:#fbbf24;">DEPRECATED</strong> &mdash; loads with warning</li>
+          <li>&#8226; V1 marked <strong style="color:#4ade80;">CURRENT</strong> &mdash; all new writes use v1</li>
+          <li>&#8226; Repositories can mix v0 and v1 for gradual migration</li>
+          <li>&#8226; Export endpoint writes v1</li>
+        </ul>
+      </div>
+      <div style="background:linear-gradient(135deg,rgba(251,191,36,.1),rgba(251,191,36,.05));border-left:3px solid #fbbf24;padding:14px 18px;border-radius:0 8px 8px 0;">
+        <strong style="color:#fbbf24;">Rollback safety:</strong>
+        <span style="font-size:14px;color:#94a3b8;"> A 3.3 registry can't read v1 files. Convert only after all replicas run 3.4.</span>
+      </div>
+    </div>
+    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;">
+      <div style="background:rgba(15,23,42,.6);border:1px solid rgba(99,102,241,.15);border-radius:14px;padding:24px;">
+        <div style="font-size:11px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:#64748b;margin-bottom:16px;text-align:center;">Format Version Lifecycle</div>
+        <div style="display:flex;flex-direction:column;gap:12px;align-items:center;">
+          <div style="background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.3);border-radius:10px;padding:14px 24px;width:280px;text-align:center;">
+            <div style="font-size:15px;font-weight:700;color:#4ade80;">CURRENT: v1</div>
+            <div style="font-size:13px;color:#94a3b8;margin-top:4px;">registry-v1, artifact-v1, content-v1</div>
+            <div style="font-size:12px;color:#94a3b8;">All new writes use v1</div>
+          </div>
+          <div style="color:#818cf8;font-size:14px;">&#9660; loads but warns</div>
+          <div style="background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.3);border-radius:10px;padding:14px 24px;width:280px;text-align:center;">
+            <div style="font-size:15px;font-weight:700;color:#fbbf24;">DEPRECATED: v0</div>
+            <div style="font-size:13px;color:#94a3b8;margin-top:4px;">Still loads. Warning logged once per load.</div>
+          </div>
+          <div style="color:#818cf8;font-size:14px;">&#9660; future (4.0?)</div>
+          <div style="background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.3);border-radius:10px;padding:14px 24px;width:280px;text-align:center;">
+            <div style="font-size:15px;font-weight:700;color:#f87171;">REMOVED</div>
+            <div style="font-size:13px;color:#94a3b8;margin-top:4px;">Load fails with clear error naming current version.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ========== SLIDE 16: OUT OF EXPERIMENTAL ========== -->
+<div class="slide" id="s19">
+  <div class="slide-num">Problem 10 &middot; GA Readiness</div>
+  <h2>Out of <span class="gradient">Experimental</span></h2>
+  <div style="display:flex;gap:36px;flex:1;margin-top:24px;">
+    <div style="flex:1;">
+      <div style="background:rgba(239,68,68,.06);border:1px solid rgba(239,68,68,.2);border-left:4px solid #f87171;border-radius:0 10px 10px 0;padding:18px 22px;margin-bottom:16px;">
+        <div style="font-size:14px;font-weight:600;color:#f87171;margin-bottom:6px;">The Problem</div>
+        <p style="font-size:16px;color:#94a3b8;line-height:1.6;">GitOps requires <code style="color:#818cf8;">apicurio.features.experimental.enabled=true</code> to use. All 15 properties carry <code style="color:#818cf8;">experimental = true</code>. The OpenAPI spec says "Experimental" on 6 operations. The operator sets the flag on every GitOps deployment, silently allowing every other experimental property too.</p>
+      </div>
+      <div style="background:rgba(34,197,94,.06);border:1px solid rgba(34,197,94,.2);border-left:4px solid #4ade80;border-radius:0 10px 10px 0;padding:18px 22px;">
+        <div style="font-size:14px;font-weight:600;color:#4ade80;margin-bottom:6px;">The Solution (in progress)</div>
+        <ul style="list-style:none;font-size:15px;color:#94a3b8;line-height:1.8;">
+          <li>&#8226; Remove <code style="color:#818cf8;">experimental = true</code> from all 15 <code style="color:#818cf8;">@Info</code> annotations</li>
+          <li>&#8226; Drop the <code style="color:#818cf8;">gitops</code> check from <code style="color:#818cf8;">ExperimentalFeaturesConfig</code></li>
+          <li>&#8226; Remove "Experimental" from OpenAPI descriptions, regenerate SDKs</li>
+          <li>&#8226; Stop the operator from setting the experimental gate</li>
+          <li>&#8226; Fix CRD description defaults</li>
+          <li>&#8226; Update docs and READMEs</li>
+        </ul>
+      </div>
+    </div>
+    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;">
+      <div style="background:rgba(15,23,42,.6);border:1px solid rgba(99,102,241,.15);border-radius:14px;padding:24px;">
+        <div style="display:flex;gap:16px;align-items:center;justify-content:center;">
+          <div style="background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.3);border-radius:10px;padding:20px;text-align:center;width:220px;">
+            <div style="font-size:13px;font-weight:600;color:#f87171;margin-bottom:10px;">Before (3.3)</div>
+            <div style="font-family:monospace;font-size:11px;color:#f87171;line-height:1.6;">
+              apicurio.features<br>.experimental.enabled=true<br><br>apicurio.storage<br>.kind=gitops
+            </div>
+            <div style="font-size:11px;color:#94a3b8;margin-top:8px;">Two properties needed</div>
+          </div>
+          <div style="color:#818cf8;font-size:28px;">&#8594;</div>
+          <div style="background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.3);border-radius:10px;padding:20px;text-align:center;width:220px;">
+            <div style="font-size:13px;font-weight:600;color:#4ade80;margin-bottom:10px;">After (3.4)</div>
+            <div style="font-family:monospace;font-size:11px;color:#4ade80;line-height:1.6;">
+              apicurio.storage<br>.kind=gitops
+            </div>
+            <div style="font-size:11px;color:#94a3b8;margin-top:8px;">Just one property</div>
+          </div>
+        </div>
+        <div style="background:linear-gradient(135deg,rgba(251,191,36,.1),rgba(251,191,36,.05));border-left:3px solid #fbbf24;padding:12px 16px;border-radius:0 8px 8px 0;margin-top:20px;">
+          <strong style="color:#fbbf24;font-size:13px;">Compatibility promise:</strong>
+          <span style="font-size:13px;color:#94a3b8;"> Once out of experimental, all property names and data format are covered by the 3.x compatibility policy.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ========== SLIDE 17: WHAT'S REMAINING ========== -->
+<div class="slide" id="s20">
+  <div class="slide-num">What's Next</div>
+  <h2>What's <span class="gradient">Remaining</span></h2>
+  <div style="display:flex;gap:36px;flex:1;margin-top:48px;">
+    <div style="flex:1;">
+      <h3 style="font-size:18px;margin-bottom:16px;">Must-do before 3.4.0 freeze</h3>
+      <div style="display:flex;flex-direction:column;gap:14px;">
+        <div class="card" style="border-left:3px solid #fbbf24;">
+          <div style="font-size:16px;font-weight:600;color:#c7d2fe;margin-bottom:4px;">Remove Experimental Flag</div>
+          <p style="font-size:14px;color:#94a3b8;line-height:1.5;">Remove <code style="color:#818cf8;">experimental = true</code> from all properties, update OpenAPI, operator, SDKs.</p>
+          <div style="margin-top:6px;"><span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;background:rgba(251,191,36,.15);color:#fbbf24;">In Progress</span></div>
+        </div>
+        <div class="card" style="border-left:3px solid #fbbf24;">
+          <div style="font-size:16px;font-weight:600;color:#c7d2fe;margin-bottom:4px;">Operator HMAC Key</div>
+          <p style="font-size:14px;color:#94a3b8;line-height:1.5;">Operator creates a shared Secret with HMAC key so self-describing task IDs work across all replicas.</p>
+          <div style="margin-top:6px;"><span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;background:rgba(251,191,36,.15);color:#fbbf24;">Open</span></div>
+        </div>
+        <div class="card" style="border-left:3px solid #818cf8;">
+          <div style="font-size:16px;font-weight:600;color:#c7d2fe;margin-bottom:4px;">Document Loader Rules</div>
+          <p style="font-size:14px;color:#94a3b8;line-height:1.5;">Define the contract for what repository states the loader accepts, before the format freezes.</p>
+          <div style="margin-top:6px;"><span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;background:rgba(99,102,241,.15);color:#818cf8;">Docs</span></div>
+        </div>
+      </div>
+    </div>
+    <div style="flex:1;">
+      <h3 style="font-size:18px;margin-bottom:16px;">Open design questions</h3>
+      <div style="display:flex;flex-direction:column;gap:14px;">
+        <div class="card" style="border-left:3px solid #f87171;">
+          <div style="font-size:16px;font-weight:600;color:#c7d2fe;margin-bottom:4px;">Does KubernetesOps graduate too?</div>
+          <p style="font-size:14px;color:#94a3b8;line-height:1.5;">Same engine and format, but continuous reloading on busy clusters is a must-fix. May stay experimental in 3.4.0.</p>
+        </div>
+        <div class="card" style="border-left:3px solid #fbbf24;">
+          <div style="font-size:16px;font-weight:600;color:#c7d2fe;margin-bottom:4px;">Deterministic IDs are a compatibility contract</div>
+          <p style="font-size:14px;color:#94a3b8;line-height:1.5;">Content IDs depend on YAML-to-JSON conversion. A Jackson upgrade that formats differently would break Kafka messages.</p>
+        </div>
+        <div class="card" style="border-left:3px solid #818cf8;">
+          <div style="font-size:16px;font-weight:600;color:#c7d2fe;margin-bottom:4px;">Future enhancements</div>
+          <p style="font-size:14px;color:#94a3b8;line-height:1.5;">Search index, observability metrics, HTTPS credentials, import via API, performance baseline, static image-baked data source.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</div><!-- end hidden -->
+
+<!-- NAV -->
+<div id="navBar" style="position:fixed;bottom:24px;right:36px;z-index:99999;display:flex;gap:8px;align-items:center;">
+  <button onclick="prev()" style="background:rgba(99,102,241,.3);border:1px solid rgba(99,102,241,.5);color:#c7d2fe;padding:8px 18px;border-radius:8px;cursor:pointer;font-size:13px;font-family:inherit;">&#8592; Prev</button>
+  <span id="ctr" onclick="toggleMenu()" style="cursor:pointer;color:#94a3b8;font-size:12px;margin:0 6px;">1 / 16</span>
+  <button onclick="next()" style="background:rgba(99,102,241,.3);border:1px solid rgba(99,102,241,.5);color:#c7d2fe;padding:8px 18px;border-radius:8px;cursor:pointer;font-size:13px;font-family:inherit;">Next &#8594;</button>
+</div>
+
+<!-- SLIDE MENU -->
+<div id="slideMenu" style="display:none;position:fixed;bottom:70px;right:36px;background:rgba(30,41,59,.95);border:1px solid rgba(99,102,241,.3);border-radius:12px;padding:12px;z-index:10000;max-height:70vh;overflow-y:auto;width:300px;backdrop-filter:blur(10px);">
+  <div style="font-size:11px;font-weight:600;color:#64748b;margin-bottom:8px;letter-spacing:1px;">JUMP TO SLIDE</div>
+  <div id="menuItems" style="display:flex;flex-direction:column;gap:4px;"></div>
+</div>
+
+<script>
+  let c=1, T=16;
+  const titles=[
+    'Title','Agenda','What is GitOps Storage','How It Works Inside',
+    'What Each Component Does','What a Company Sets Up',
+    'P1: CLI Commands','P1: How Commands Work','P2: Read-Only Mode',
+    'P3: Database to GitOps Migration','P4a: Running Multiple Instances',
+    'P4b: Validation Problem','P4b: Self-Describing Task IDs',
+    'P4b: Tradeoffs & Sticky Routing','P5: Test Coverage','Thank You'
+  ];
+
+  // Add page numbers to all slides on load
+  for(let i=1;i<=T;i++){
+    const slide=document.getElementById('s'+i);
+    if(slide){
+      const pg=document.createElement('div');
+      pg.className='slide-page';
+      pg.textContent=i+' / '+T;
+      slide.appendChild(pg);
+    }
+  }
+
+  function show(n){
+    document.querySelectorAll('.slide').forEach(s=>s.classList.remove('active'));
+    document.getElementById('s'+n).classList.add('active');
+    document.getElementById('ctr').textContent=n+' / '+T;
+    document.getElementById('pb').style.width=(n/T*100)+'%';
+    c=n;
+    document.getElementById('slideMenu').style.display='none';
+    updateMenu();
+  }
+
+  function next(){if(c<T)show(c+1)}
+  function prev(){if(c>1)show(c-1)}
+
+  function toggleMenu(){
+    const m=document.getElementById('slideMenu');
+    m.style.display=m.style.display==='none'?'block':'none';
+  }
+
+  function updateMenu(){
+    const container=document.getElementById('menuItems');
+    container.innerHTML='';
+    for(let i=1;i<=T;i++){
+      const item=document.createElement('div');
+      item.style.cssText='padding:8px 12px;border-radius:6px;cursor:pointer;font-size:13px;display:flex;gap:8px;align-items:center;'
+        +(i===c?'background:rgba(99,102,241,.2);color:#c7d2fe;':'color:#94a3b8;');
+      item.onmouseover=function(){this.style.background='rgba(99,102,241,.15)'};
+      item.onmouseout=function(){this.style.background=i===c?'rgba(99,102,241,.2)':'transparent'};
+      item.onclick=(function(n){return function(){show(n)}})(i);
+      item.innerHTML='<span style="color:#818cf8;font-weight:600;min-width:20px;">'+i+'</span> '+titles[i-1];
+      container.appendChild(item);
+    }
+  }
+  updateMenu();
+
+  document.addEventListener('keydown',e=>{
+    if(e.key==='ArrowRight'||e.key===' '||e.key==='Enter'){e.preventDefault();next()}
+    if(e.key==='ArrowLeft'||e.key==='Backspace'){e.preventDefault();prev()}
+    if(e.key==='Home'){e.preventDefault();show(1)}
+    if(e.key==='End'){e.preventDefault();show(T)}
+    if(e.key==='Escape'){document.getElementById('slideMenu').style.display='none'}
+  });
+  let tx=0;document.addEventListener('touchstart',e=>{tx=e.changedTouches[0].screenX});document.addEventListener('touchend',e=>{const d=e.changedTouches[0].screenX-tx;if(d<-50)next();if(d>50)prev()});
+</script>
+</body>
+</html>
